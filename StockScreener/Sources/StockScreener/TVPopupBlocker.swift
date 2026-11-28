@@ -86,19 +86,24 @@ enum TVPopupBlocker {
         return best;
       }
       // remember the card's class so the same pop-up is hidden at once next time
-      var learned = []; try { learned = JSON.parse(localStorage.getItem('__ssPromoCls') || '[]'); } catch(e){}
+      // v2: the old list could hold a class TradingView also uses on chart layers — start clean
+      try { localStorage.removeItem('__ssPromoCls'); } catch(e){}
+      var learned = []; try { learned = JSON.parse(localStorage.getItem('__ssPromoCls2') || '[]'); } catch(e){}
       var styleEl = null;
       function applyLearned(){
         if (!learned.length) return;
         if (!styleEl) { styleEl = document.createElement('style'); (document.head || document.documentElement).appendChild(styleEl); }
-        styleEl.textContent = learned.map(function(c){ return '.' + CSS.escape(c) + '{display:none !important}'; }).join('\n');
+        // never anything that holds the chart (a canvas): crosshair, candles and legend live there
+        styleEl.textContent = learned.map(function(c){ return '.' + CSS.escape(c) + ':not(:has(canvas)){display:none !important}'; }).join('\n');
       }
       function learn(box){
         var cls = (box.className && typeof box.className === 'string') ? box.className.split(/\s+/).filter(function(c){ return c.length > 3 && !/^(open|show|visible|active)$/i.test(c); }) : [];
         if (!cls.length) return;
         var c = cls[0]; if (learned.indexOf(c) >= 0) return;
+        // a class the chart itself also uses is not a promo class
+        try { var same = document.querySelectorAll('.' + CSS.escape(c)); for (var i = 0; i < same.length; i++) if (hasCanvas(same[i]) || same[i].tagName === 'CANVAS') return; } catch(e){ return; }
         learned.push(c); if (learned.length > 20) learned.shift();
-        try { localStorage.setItem('__ssPromoCls', JSON.stringify(learned)); } catch(e){}
+        try { localStorage.setItem('__ssPromoCls2', JSON.stringify(learned)); } catch(e){}
         applyLearned();
       }
       function closeOrHide(box, text){
