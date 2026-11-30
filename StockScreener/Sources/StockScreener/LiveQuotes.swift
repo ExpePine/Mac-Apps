@@ -52,12 +52,31 @@ import AppKit
         }
     }
 
-    /// Outside market hours: the last sweep was before today's close.
+    /// Outside market hours: the last sweep was before the most recent close (today's, or the last weekday's when
+    /// it's before today's close — e.g. after midnight, or the weekend), or the price book doesn't have that day yet.
     private func needsCatchUp(_ vm: ScreenerViewModel) -> Bool {
         guard let last = lastUpdate else { return true }
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = Self.ist
-        guard let close = cal.date(bySettingHour: 15, minute: 35, second: 0, of: Date()) else { return false }
-        return Date() > close && last < close
+        guard let close = Self.lastClose() else { return false }
+        if last < close { return true }
+        // swept after the close but Yahoo hadn't published that day yet: keep trying (every 5 minutes)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = Self.ist
+        let day = f.string(from: close)
+        // (not on an NSE holiday, and only for a few hours — Yahoo can lag, but it won't take all night)
+        if MarketHolidays.shared.holidays[day] != nil || Date().timeIntervalSince(close) > 12 * 3600 { return false }
+        if let have = vm.priceBook.series(for: ScreenerViewModel.benchmarkSymbol)?.lastDay, have < day { return true }
+        return false
+    }
+
+    /// The most recent weekday 15:35 IST at or before now.
+    static func lastClose(_ now: Date = Date()) -> Date? {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = ist
+        for back in 0..<8 {
+            guard let d = cal.date(byAdding: .day, value: -back, to: now),
+                  let close = cal.date(bySettingHour: 15, minute: 35, second: 0, of: d) else { continue }
+            let wd = cal.component(.weekday, from: d)
+            if (2...6).contains(wd) && close <= now { return close }
+        }
+        return nil
     }
 
     /// One pass over every stock: today's (live) bar from Yahoo, merged into the price book.
