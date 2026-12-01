@@ -151,7 +151,7 @@ import AppKit
 
     private func teardown() {
         for v in pages { v.stopLoading(); v.removeFromSuperview() }
-        pages = []; owned = [:]
+        pages = []; owned = [:]; shown = []
         lw?.view.removeFromSuperview(); lw = nil
     }
 
@@ -197,6 +197,23 @@ import AppKit
     private func tvPicture(_ vm: ScreenerViewModel, _ sym: String, chart c: Int) async -> NSImage? {
         guard let url = vm.chartURL(sym, column: min(c, max(0, vm.chartCount - 1))) else { return nil }
         guard let v = pageFor(sym: sym, chart: c) else { return nil }
+        // Fast switch (Options): a page that already shows a chart changes stock in place — about a second instead
+        // of loading all of TradingView again. Checked afterwards; if the page still shows the old stock, full load.
+        if UserDefaults.standard.object(forKey: "quick.fastSwitch") as? Bool ?? true, shown.contains(ObjectIdentifier(v)), !v.isLoading,
+           let want = TVRange.symbol(in: url) {
+            let ticker = (want.split(separator: ":").last.map(String.init) ?? want).uppercased()
+            if await Self.js(v, TVRange.setSymbolBody(want)) == "ok" {
+                try? await Task.sleep(nanoseconds: UInt64(max(1.0, settle) * 1_000_000_000))
+                let now = await Self.js(v, TVRange.shownBody).uppercased()
+                // judge by what's drawn — the legend's title (else the window title), not TradingView's own symbol()
+                let parts = now.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                let drawn = parts.count > 2 && !parts[2].isEmpty ? parts[2] : (parts.count > 1 ? parts[1] : "")
+                if drawn.contains(ticker), await Self.pricesShown(v), !Task.isCancelled {
+                    return await Self.snap(v)
+                }
+            }
+        }
+        shown.remove(ObjectIdentifier(v))
         v.load(URLRequest(url: url))
         let deadline = Date().addingTimeInterval(maxWait)
         var ready = false
@@ -206,9 +223,16 @@ import AppKit
             try? await Task.sleep(nanoseconds: 400_000_000)
         }
         // let indicators / drawings finish (your "Wait after prices show" setting)
-        if ready { try? await Task.sleep(nanoseconds: UInt64(max(0.3, settle) * 1_000_000_000)) }
+        if ready { try? await Task.sleep(nanoseconds: UInt64(max(0.3, settle) * 1_000_000_000)); shown.insert(ObjectIdentifier(v)) }
         if Task.isCancelled { return nil }
         return await Self.snap(v)
+    }
+
+    /// Pages that have finished a full load (so a fast switch can be tried on them).
+    private var shown = Set<ObjectIdentifier>()
+
+    static func js(_ v: WKWebView, _ body: String) async -> String {
+        await withCheckedContinuation { k in TVRange.run(v, body) { k.resume(returning: $0) } }
     }
 
     /// Which page a symbol's chart is loaded in: workers own pages by (chart, lane).
@@ -258,17 +282,24 @@ import AppKit
                                 deals: LWChartData.dealBars(sym, layers: layers))
     }
 
-    /// A picture of the page, scaled down to ~900 px wide (keeps memory small).
+    /// A picture of the page: 900 real pixels wide (not 1800 on a Retina screen), kept as JPEG — about 100 KB each
+    /// instead of ~8 MB, so 50 pictures no longer hold hundreds of MB.
     static func snap(_ v: WKWebView) async -> NSImage? {
+        let cfg = WKSnapshotConfiguration()
+        cfg.snapshotWidth = 900
         let img: NSImage? = await withCheckedContinuation { k in
-            v.takeSnapshot(with: WKSnapshotConfiguration()) { image, _ in k.resume(returning: image) }
+            v.takeSnapshot(with: cfg) { image, _ in k.resume(returning: image) }
         }
-        guard let img, img.size.width > 0 else { return nil }
-        let w: CGFloat = 900, h = img.size.height * w / img.size.width
-        let out = NSImage(size: NSSize(width: w, height: h))
-        out.lockFocus()
-        img.draw(in: NSRect(x: 0, y: 0, width: w, height: h), from: .zero, operation: .copy, fraction: 1)
-        out.unlockFocus()
+        guard let img, img.size.width > 0, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let w = 900, h = max(1, Int((Double(cg.height) * 900 / Double(cg.width)).rounded()))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        ctx.cgContext.interpolationQuality = .high
+        ctx.cgContext.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else { return nil }
+        let out = NSImage(data: jpg)
+        out?.size = NSSize(width: w, height: h)
         return out
     }
 }
@@ -299,6 +330,7 @@ struct QuickGridView: View {
     @AppStorage("quick.deliv") private var deliv = true
     @AppStorage("quick.max") private var maxStocks = 18
     @AppStorage("quick.parallel") private var parallel = 1
+    @AppStorage("quick.fastSwitch") private var fastSwitch = true
     @AppStorage("quick.settle") private var settle = 3.0
     @AppStorage("quick.maxWait") private var maxWait = 20.0
     @AppStorage("quick.auto") private var auto = true
@@ -366,6 +398,8 @@ struct QuickGridView: View {
                 Picker("Wait after prices show", selection: $settle) { ForEach([1.0, 2.0, 3.0, 5.0, 8.0, 12.0], id: \.self) { Text("\(Int($0)) s").tag($0) } }
                 Picker("Give up loading after", selection: $maxWait) { ForEach([10.0, 15.0, 20.0, 30.0, 45.0], id: \.self) { Text("\(Int($0)) s").tag($0) } }
                 Picker("Pages at once (per chart)", selection: $parallel) { ForEach(1...3, id: \.self) { Text("\($0)").tag($0) } }
+                Toggle("Fast switch (change stock in place, ~1 s instead of a full load)", isOn: $fastSwitch)
+                    .help("Checked after each switch — if TradingView still shows the old stock (view-only / shared layouts), that chart is loaded in full")
                 Divider()
                 Toggle("Refresh every hour while Daily Gainers or Quick is open", isOn: $auto)
             } label: { Label("Options", systemImage: "gearshape") }
