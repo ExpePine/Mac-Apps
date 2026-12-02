@@ -218,6 +218,9 @@ struct ChartViewer: View {
                 }
                 Divider()
                 Text("TradingView pop-ups closed: \(TVPopupBlocker.closedCount)" + (TVPopupBlocker.lastClosed.isEmpty ? "" : " — last: “\(TVPopupBlocker.lastClosed)”"))
+                Toggle("Close TradingView pop-ups (applies to charts opened after this)", isOn: Binding(
+                    get: { TVPopupBlocker.enabled },
+                    set: { UserDefaults.standard.set($0, forKey: "tv.blockPromos") }))
                 Divider()
                 ForEach(0..<TVAccounts.count, id: \.self) { a in
                     Button("Sign in — \(TVAccounts.name(a)) (\(a == 0 ? "Chart 1" : "Chart 2"))…") {

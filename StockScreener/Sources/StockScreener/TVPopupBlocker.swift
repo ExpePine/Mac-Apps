@@ -106,6 +106,33 @@ enum TVPopupBlocker {
         try { localStorage.setItem('__ssPromoCls2', JSON.stringify(learned)); } catch(e){}
         applyLearned();
       }
+      // A hidden pop-up can leave its see-through full-window backdrop behind; it then catches the mouse and the
+      // chart gets no crosshair. Hide such layers: the box's big chart-less ancestors, and anything chart-less that
+      // covers the chart's middle.
+      function big(el){ var r = el.getBoundingClientRect(); return r.width >= innerWidth * 0.8 && r.height >= innerHeight * 0.8; }
+      function clearBackdrop(box){
+        var cur = box.parentElement, n = 0;
+        while (cur && cur !== document.body && cur !== document.documentElement && n < 12) {
+          if (hasCanvas(cur)) break;
+          if (big(cur)) cur.style.setProperty('display','none','important');
+          cur = cur.parentElement; n++;
+        }
+        unblock();
+      }
+      function unblock(){
+        try {
+          var cs = document.querySelectorAll('canvas'), best = null, area = 0;
+          for (var i = 0; i < cs.length; i++) { var r = cs[i].getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = r; } }
+          if (!best) return;
+          var x = best.left + best.width / 2, y = best.top + best.height / 2, n = 0;
+          var top = document.elementFromPoint(x, y);
+          while (top && n < 4 && top.tagName !== 'CANVAS' && !hasCanvas(top) && !(top.closest && top.closest('canvas')) && big(top)
+                 && !(top.innerText || '').trim()) {
+            top.style.setProperty('pointer-events','none','important'); n++;
+            top = document.elementFromPoint(x, y);
+          }
+        } catch(e){}
+      }
       function closeOrHide(box, text){
         if (!box || box.__ssDone) return; box.__ssDone = true;
         var btns = box.querySelectorAll('button,[role="button"],[aria-label],[data-name],svg');
@@ -116,6 +143,7 @@ enum TVPopupBlocker {
           }
         }
         box.style.setProperty('display','none','important');
+        clearBackdrop(box);
         learn(box);
         try { window.webkit.messageHandlers.ssPromo.postMessage(text.slice(0, 80)); } catch(e){}
       }
@@ -148,7 +176,7 @@ enum TVPopupBlocker {
         if (!pending.length || timer) return;
         timer = setTimeout(function(){ timer = null; var p = pending; pending = []; for (var k = 0; k < p.length; k++) scanAdded(p[k]); }, 400);
       }).observe(document.documentElement, {childList: true, subtree: true});
-      setInterval(scan, 8000);
+      setInterval(function(){ scan(); unblock(); }, 8000);
       scan();
     })();
     """#
