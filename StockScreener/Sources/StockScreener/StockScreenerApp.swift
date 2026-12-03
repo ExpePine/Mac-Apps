@@ -166,6 +166,11 @@ struct StockScreenerApp: App {
                 .frame(minWidth: 820, minHeight: 520)
         }
 
+        Window("Hidden Markov model", id: "hmm") {
+            HMMView()
+                .frame(minWidth: 820, minHeight: 600)
+        }
+
         Window("Patterns board", id: "patterns") {
             PatternBoardView()
                 .environmentObject(vm)
