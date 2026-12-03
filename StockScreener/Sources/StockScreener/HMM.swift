@@ -28,7 +28,9 @@ enum HMMFeatures {
         for i in warmup..<n {
             let w = ret[(i - 9)...i]
             let m = w.reduce(0, +) / 10
-            let vol = sqrt(w.reduce(0) { $0 + ($1 - m) * ($1 - m) } / 10)
+            var ss: Double = 0
+            for x in w { let e: Double = x - m; ss += e * e }
+            let vol = sqrt(ss / 10)
             let avgT = traded[(i - 20)..<i].reduce(0, +) / 20
             let avgQ = s.qty[(i - 20)..<i].reduce(0, +) / 20
             let vr = avgT > 0 && traded[i] > 0 ? max(-4, min(4, log(traded[i] / avgT))) : 0
@@ -75,8 +77,10 @@ struct HMMModel: Codable {
     func logEmit(_ x: [Double], _ s: Int) -> Double {
         var l = 0.0
         for d in 0..<x.count {
-            let v = max(vari[s][d], 1e-8), e = x[d] - mean[s][d]
-            l += -0.5 * (log(2 * .pi * v) + e * e / v)
+            let v: Double = max(vari[s][d], 1e-8)
+            let e: Double = x[d] - mean[s][d]
+            let term: Double = log(2 * Double.pi * v) + e * e / v
+            l -= 0.5 * term
         }
         return l
     }
@@ -113,8 +117,12 @@ enum HMMTrainer {
         var mean = [[Double]](), vari = [[Double]]()
         for s in 0..<k {
             let part = sorted[(sorted.count * s / k)..<(sorted.count * (s + 1) / k)]
-            let m = (0..<dim).map { d in part.reduce(0) { $0 + $1[d] } / Double(max(1, part.count)) }
-            let v = (0..<dim).map { d in max(1e-6, part.reduce(0) { $0 + ($1[d] - m[d]) * ($1[d] - m[d]) } / Double(max(1, part.count))) }
+            let cnt = Double(max(1, part.count))
+            var m = [Double](repeating: 0, count: dim), v = [Double](repeating: 0, count: dim)
+            for x in part { for d in 0..<dim { m[d] += x[d] } }
+            for d in 0..<dim { m[d] /= cnt }
+            for x in part { for d in 0..<dim { let e: Double = x[d] - m[d]; v[d] += e * e } }
+            for d in 0..<dim { v[d] = max(1e-6, v[d] / cnt) }
             mean.append(m); vari.append(v)
         }
         var model = HMMModel(k: k, start: [Double](repeating: 1 / Double(k), count: k),
@@ -212,14 +220,16 @@ enum HMMTrainer {
             .filter { $0.days.count > HMMFeatures.warmup + 60 }
             .map { s -> (DeliverySeries, Double) in
                 let n = min(60, s.close.count)
-                let v = zip(s.qty.suffix(n), s.close.suffix(n)).reduce(0) { $0 + $1.0 * $1.1 } / Double(max(1, n))
-                return (s, v)
+                var tot: Double = 0
+                for (q, c) in zip(s.qty.suffix(n), s.close.suffix(n)) { tot += q * c }
+                return (s, tot / Double(max(1, n)))
             }
             .sorted { $0.1 > $1.1 }.prefix(maxStocks).map(\.0)
         let all: [DeliverySeries] = Array(book.series.values)
         task = Task.detached(priority: .userInitiated) { [weak self] in
             let seqs = picks.map { Array(HMMFeatures.rows($0).suffix(lastDays)) }.filter { $0.count > 30 }
-            let days = seqs.reduce(0) { $0 + $1.count }
+            var days = 0
+            for q in seqs { days += q.count }
             var m = HMMTrainer.train(seqs, k: 3, iterations: iterations) { it, ll in
                 Task { @MainActor in self?.progress = "Training · step \(it)/\(iterations) · fit \(Int(ll))" }
             }
@@ -357,14 +367,17 @@ struct HMMView: View {
 struct HMMDiagram: View {
     let model: HMMModel
 
+    static func at(_ p: CGPoint, _ dx: CGFloat, _ dy: CGFloat) -> CGPoint { CGPoint(x: p.x + dx, y: p.y + dy) }
+
     var body: some View {
         Canvas { ctx, size in
             let k = model.k
             let cx = size.width / 2, cy = size.height / 2 + 10
             let R = min(size.width, size.height) * 0.32, r: CGFloat = 46
-            let pts: [CGPoint] = (0..<k).map { i in
-                let a = -Double.pi / 2 + Double(i) * 2 * .pi / Double(k)
-                return CGPoint(x: cx + R * CGFloat(cos(a)), y: cy + R * CGFloat(sin(a)))
+            var pts: [CGPoint] = []
+            for i in 0..<k {
+                let a: Double = -Double.pi / 2 + Double(i) * 2 * Double.pi / Double(k)
+                pts.append(CGPoint(x: cx + R * CGFloat(cos(a)), y: cy + R * CGFloat(sin(a))))
             }
             // arrows between states (curved, so i→j and j→i don't overlap)
             for i in 0..<k { for j in 0..<k where i != j {
@@ -372,34 +385,37 @@ struct HMMDiagram: View {
                 let a = pts[i], b = pts[j]
                 let dx = b.x - a.x, dy = b.y - a.y, len = max(1, hypot(dx, dy))
                 let ux = dx / len, uy = dy / len, nx = -uy, ny = ux
-                let s = CGPoint(x: a.x + ux * r + nx * 10, y: a.y + uy * r + ny * 10)
-                let e = CGPoint(x: b.x - ux * (r + 4) + nx * 10, y: b.y - uy * (r + 4) + ny * 10)
-                let ctrl = CGPoint(x: (s.x + e.x) / 2 + nx * 28, y: (s.y + e.y) / 2 + ny * 28)
+                let s = Self.at(a, ux * r + nx * 10, uy * r + ny * 10)
+                let e = Self.at(b, nx * 10 - ux * (r + 4), ny * 10 - uy * (r + 4))
+                let mid = Self.at(s, (e.x - s.x) / 2, (e.y - s.y) / 2)
+                let ctrl = Self.at(mid, nx * 28, ny * 28)
                 var path = Path(); path.move(to: s); path.addQuadCurve(to: e, control: ctrl)
                 let w = 1 + CGFloat(p) * 30
                 ctx.stroke(path, with: .color(Color.secondary.opacity(0.35 + min(0.6, p * 4))), lineWidth: min(8, w))
                 // arrow head
                 let hx = e.x - ctrl.x, hy = e.y - ctrl.y, hl = max(1, hypot(hx, hy))
-                let tx = hx / hl, ty = hy / hl
+                let tx: CGFloat = hx / hl, ty: CGFloat = hy / hl
+                let back = Self.at(e, -tx * 10, -ty * 10)
                 var head = Path()
                 head.move(to: e)
-                head.addLine(to: CGPoint(x: e.x - tx * 10 - ty * 5, y: e.y - ty * 10 + tx * 5))
-                head.addLine(to: CGPoint(x: e.x - tx * 10 + ty * 5, y: e.y - ty * 10 - tx * 5))
+                head.addLine(to: Self.at(back, -ty * 5, tx * 5))
+                head.addLine(to: Self.at(back, ty * 5, -tx * 5))
                 head.closeSubpath()
                 ctx.fill(head, with: .color(Color.secondary))
-                let lp = CGPoint(x: (s.x + e.x) / 2 + nx * 22, y: (s.y + e.y) / 2 + ny * 22)
+                let lp = Self.at(mid, nx * 22, ny * 22)
                 ctx.draw(Text(String(format: "%.1f%%", p * 100)).font(.caption2.monospacedDigit().bold()), at: lp)
             } }
             // states + self loops
             for i in 0..<k {
                 let p = pts[i]
-                let outward = CGPoint(x: p.x - cx, y: p.y - cy)
-                let ol = max(1, hypot(outward.x, outward.y))
-                let lc = CGPoint(x: p.x + outward.x / ol * (r + 16), y: p.y + outward.y / ol * (r + 16))
+                let ox: CGFloat = p.x - cx, oy: CGFloat = p.y - cy
+                let ol: CGFloat = max(1, hypot(ox, oy))
+                let ux: CGFloat = ox / ol, uy: CGFloat = oy / ol
+                let lc = Self.at(p, ux * (r + 16), uy * (r + 16))
                 ctx.stroke(Path(ellipseIn: CGRect(x: lc.x - 18, y: lc.y - 18, width: 36, height: 36)),
                            with: .color(model.color(i).opacity(0.7)), lineWidth: 2)
                 ctx.draw(Text(String(format: "stay %.0f%%", model.trans[i][i] * 100)).font(.caption2.bold()),
-                         at: CGPoint(x: p.x + outward.x / ol * (r + 50), y: p.y + outward.y / ol * (r + 50)))
+                         at: Self.at(p, ux * (r + 50), uy * (r + 50)))
                 let circle = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
                 ctx.fill(circle, with: .color(model.color(i).opacity(0.85)))
                 ctx.draw(Text(model.name(i)).font(.callout.bold()).foregroundColor(.white), at: CGPoint(x: p.x, y: p.y - 7))
@@ -429,7 +445,8 @@ struct HMMStrip: View {
             let h = size.height - band - 6
             var line = Path()
             for (t, p) in path.enumerated() where p.close > 0 {
-                let pt = CGPoint(x: (CGFloat(t) + 0.5) * w, y: h - CGFloat((p.close - lo) / (hi - lo)) * h + 2)
+                let frac = CGFloat((p.close - lo) / (hi - lo))
+                let pt = CGPoint(x: (CGFloat(t) + 0.5) * w, y: h - frac * h + 2)
                 if line.isEmpty { line.move(to: pt) } else { line.addLine(to: pt) }
             }
             ctx.stroke(line, with: .color(Color.primary.opacity(0.8)), lineWidth: 1.2)
