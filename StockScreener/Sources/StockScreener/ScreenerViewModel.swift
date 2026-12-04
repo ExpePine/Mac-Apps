@@ -263,6 +263,10 @@ final class ScreenerViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedD2")
                 if !self.settings.filterColumns.contains("C/DL2C") { self.settings.filterColumns.append("C/DL2C") }
             }
+            if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedHC") {
+                UserDefaults.standard.set(true, forKey: "deliv.colsAddedHC")
+                if !self.settings.filterColumns.contains("HI_CHG") { self.settings.filterColumns.append("HI_CHG") }
+            }
             if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedC") {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedC")
                 if !self.settings.filterColumns.contains("DELSMAC") { self.settings.filterColumns.append("DELSMAC") }
@@ -551,12 +555,14 @@ final class ScreenerViewModel: ObservableObject {
             cells.append(f(sz, "%.2f"))
             cells.append(f(zp, "%.1f"))
             cells.append(f(zd, "%.0f"))
+            let hc: Double? = c?.hiChg
+            cells.append(f(hc, "%.1f"))
             var nums: [Double?] = row.numbers
             nums += [d, sf, pr, jp, ms, sk, t3]
-            nums += [ht, dd, dc, d2, d2c, cdl, nil, dp, sz, zp, zd]
+            nums += [ht, dd, dc, d2, d2c, cdl, nil, dp, sz, zp, zd, hc]
             return SheetRow(id: row.id, cells: cells, numbers: nums)
         }
-        let extra = [dName, sName, pName, jName, mName, kName, tName, hName, yName, cName] + d2Names + [serName, dpName, szName, zpName, zdName]
+        let extra = [dName, sName, pName, jName, mName, kName, tName, hName, yName, cName] + d2Names + [serName, dpName, szName, zpName, zdName, nm("HI_CHG")]
         // monthly / weekly versions: M_ / W_ + each column = its value at the end of the last completed month / week
         let mExtra = ["M_", "W_"].flatMap { p in extra.map { e -> String in
             let b = e.hasSuffix(" (NSE)") ? String(e.dropLast(6)) : e

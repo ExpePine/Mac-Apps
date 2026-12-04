@@ -577,6 +577,7 @@ struct DeliveryColumns {
     var delSmaC: Double? = nil   // DELSMAC = ta.percentrank((S / S[1] − 1) × 100, 300), S = the selected Delivery signal
     var del2: Double? = nil      // DEL2 = DELI × 100 / ta.highest(DELI, 100 or 300), DELI = DELIV_QTY × CLOSE
     var del2c: Double? = nil     // DEL2C = ta.valuewhen(DEL2 == 100, close, 0)
+    var hiChg: Double? = nil     // HI_CHG = % the DEL2 highest (ta.highest(DELIV_QTY × CLOSE, 100 | 300)) rose at its last step up
     var delsmaDays: Int? = nil   // DAYS_DELSMA = ta.barssince(DELSMA > threshold) (0 = true today, nil = never / not enough data)
     let day: String          // the stock's latest NSE day
 
@@ -605,6 +606,7 @@ struct DeliveryColumns {
                                delSmaC: delSmaC(s, at: i),
                                del2: d2.del2.last ?? nil,
                                del2c: d2.del2c.last ?? nil,
+                               hiChg: Del2.hiChange(s, upTo: i),
                                delsmaDays: DelsmaDaysDef.current.days(m, at: i, smaLength: hiSma), day: latestDay)
     }
 
@@ -1028,6 +1030,20 @@ enum Del2 {
             if head > 512 { q.removeFirst(head); head = 0 }
         }
         return out
+    }
+
+    /// HI_CHG: how much ta.highest(DELIV_QTY × CLOSE, 100 | 300 — the chart's H100 / H300) rose, in %, the last
+    /// time it stepped up (on or before `end`). Drops when an old high leaves the window are not steps up.
+    static func hiChange(_ s: DeliverySeries, upTo end: Int, length L: Int = Del2.length, full: Bool = DeliveryColumns.full) -> Double? {
+        let n = min(s.qty.count, s.close.count, end + 1)
+        guard n > 1 else { return nil }
+        let deli = (0..<n).map { s.qty[$0] * s.close[$0] }
+        let hi = highest(deli, L, full: full)
+        for j in stride(from: n - 1, through: 1, by: -1) {
+            guard let now = hi[j], let before = hi[j - 1], before > 0 else { continue }
+            if now > before { return (now / before - 1) * 100 }
+        }
+        return nil
     }
 
     static func series(_ s: DeliverySeries, upTo end: Int? = nil, length L: Int = Del2.length, full: Bool = DeliveryColumns.full)

@@ -38,7 +38,7 @@ extension ScreenerViewModel {
     /// Every column the app computes from NSE delivery data (stored snapshots hold only the sheet, so these are
     /// empty for past days until recomputed here).
     static let deliveryColumnNames = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3",
-                                      "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "NSE_SERIES", "DEAL_PRANK", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS"]
+                                      "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "NSE_SERIES", "DEAL_PRANK", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "HI_CHG"]
     static func isDeliveryColumn(_ h: String) -> Bool {
         var base = h.hasSuffix(" (NSE)") ? String(h.dropLast(6)) : h
         if base.hasPrefix("M_") || base.hasPrefix("W_") { base = String(base.dropFirst(2)) }   // monthly / weekly versions (M_DELSMA, W_DELSMA …)
@@ -176,7 +176,7 @@ extension ScreenerViewModel {
             .map { (n: $0.element.hasSuffix(" (NSE)") ? String($0.element.dropLast(6)) : $0.element, i: $0.offset) }
         guard !idx.isEmpty else { return t }
         // the per-stock delivery columns (the costly part) only when one of them is wanted
-        let basic: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3", "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C"]
+        let basic: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3", "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "HI_CHG"]
         let needCols = idx.contains { basic.contains($0.n) }
         // only the stocks in this table (a one-row table — the trace-back — then costs one stock, not all of them)
         let cols: [String: DeliveryColumns] = {
@@ -244,6 +244,7 @@ extension ScreenerViewModel {
                 case "DELSMAC": v = c?.delSmaC; f = "%.1f"
                 case "DEL2": v = c?.del2; f = "%.1f"
                 case "DEL2C": v = c?.del2c; f = "%.2f"
+                case "HI_CHG": v = c?.hiChg; f = "%.1f"
                 default:                                   // C/DL2C on that day
                     let close = Self.close(of: sym, on: day, prices: priceBook.series(for: sym), nse: dc.book.series[sym])
                     v = (close != nil && (c?.del2c ?? 0) > 0) ? close! / c!.del2c! : nil; f = "%.3f"
