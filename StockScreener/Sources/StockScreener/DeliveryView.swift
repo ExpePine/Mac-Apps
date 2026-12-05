@@ -701,7 +701,7 @@ struct DeliveryMiniChart: View {
         .onChange(of: fmarks.revision) { _ in push() }
         .onChange(of: pine.revision) { _ in push() }
         .onChange(of: vm.settings.chartLinkColumn) { _ in push() }
-        .onChange(of: addDeals) { _ in push() }
+        .onChange(of: addDeals) { _ in push(); DeliveryCenter.shared.refreshColumns() }
         .onChange(of: showM) { _ in push() }
         .onChange(of: showW) { _ in push() }
         .onChange(of: hiChgMin) { _ in push() }

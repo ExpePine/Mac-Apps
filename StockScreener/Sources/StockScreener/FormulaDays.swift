@@ -62,7 +62,26 @@ struct FFormula: Identifiable, Hashable {
     private var cacheDirty = false
     private static var cacheURL: URL { AppFolders.base.appendingPathComponent("formula_days_cache.json") }
 
+    /// Everything that changes what a delivery column means. Stored results were counted with the old meaning,
+    /// so when any of these change they're thrown away (bump `v` whenever a column's formula changes).
+    static var definitionSignature: String {
+        let u = UserDefaults.standard
+        let keys = ["deliv.metric", DeliveryChartBasis.key, "deliv.length", "deliv.full", "deliv.onlyRises",
+                    "deliv.addDeals", "hichg.min", "del2.len", "deliv.jumpMode"]
+        return "v3|" + keys.map { "\(u.object(forKey: $0) ?? "-")" }.joined(separator: "|")
+    }
+
+    private func checkSignature() {
+        let sig = Self.definitionSignature
+        if UserDefaults.standard.string(forKey: "fdays.cacheSig") != sig {
+            UserDefaults.standard.set(sig, forKey: "fdays.cacheSig")
+            clearCache()
+            cacheLoaded = true          // nothing on disk to load any more
+        }
+    }
+
     private func loadCache() async {
+        checkSignature()
         guard !cacheLoaded else { return }
         cacheLoaded = true
         let url = Self.cacheURL

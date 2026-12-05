@@ -755,7 +755,7 @@ struct DeliveryColumns {
     }
 
     /// Recompute the Filter columns (e.g. after changing how JUMP is calculated).
-    func refreshColumns() { colCache = nil; computingKey = nil; onReload?() }
+    func refreshColumns() { Del2.syncDeals(); colCache = nil; computingKey = nil; onReload?() }
 
     /// The stored NSE day the Filter columns use for a data day (the same day, or the last one before it).
     func nseDay(asOf: String) -> String? { book.days.last(where: { $0 <= asOf }) }
@@ -1041,6 +1041,16 @@ enum Del2 {
         return r.chg.last ?? nil
     }
 
+    /// Deal shares by symbol → day, set (on the main thread) while the chart's "+ to delivery" is on; empty otherwise.
+    static var dealQty: [String: [String: Double]] = [:]
+
+    @MainActor static func syncDeals() {
+        guard DeliverySeries.addDeals else { dealQty = [:]; return }
+        var m: [String: [String: Double]] = [:]
+        for sym in DealsCenter.shared.bySymbol.keys { m[sym.uppercased()] = DealsCenter.shared.dealQtyByDay(sym) }
+        dealQty = m
+    }
+
     /// HI_CHG_DAYS threshold: days since HI_CHG last stepped up by more than this many % (setting, default 20).
     static var hiChgMin: Double { UserDefaults.standard.object(forKey: "hichg.min") as? Double ?? 20 }
 
@@ -1050,7 +1060,13 @@ enum Del2 {
                                minPct: Double = Del2.hiChgMin) -> (chg: [Double?], days: [Int?], step: [Bool]) {
         // the delivery chart's blue "highest": ta.highest(<the chart's Delivery metric, e.g. smooth QTY>, Length)
         let shown = DeliveryChartBasis.metric(signal: .current, basis: UserDefaults.standard.string(forKey: DeliveryChartBasis.key) ?? "")
-        let x = s.metric(shown)
+        // "+ to delivery" on the chart adds bulk / block deal shares to the quantity — the blue line then includes
+        // them, so HI_CHG does too
+        var src = s
+        if let add = Del2.dealQty[s.symbol.uppercased()], !add.isEmpty {
+            for (i, d) in s.days.enumerated() where i < src.qty.count { if let q = add[d] { src.qty[i] += q } }
+        }
+        let x = src.metric(shown)
         let n = min(x.count, (end ?? Int.max - 1) + 1)
         guard n > 0 else { return ([], [], []) }
         let hi = DeliverySignal.highest(Array(x.prefix(n)), length: L, full: full)
