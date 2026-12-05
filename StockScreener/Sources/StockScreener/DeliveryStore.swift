@@ -578,7 +578,7 @@ struct DeliveryColumns {
     var del2: Double? = nil      // DEL2 = DELI × 100 / ta.highest(DELI, 100 or 300), DELI = DELIV_QTY × CLOSE
     var del2c: Double? = nil     // DEL2C = ta.valuewhen(DEL2 == 100, close, 0)
     var hiChgDays: Int? = nil    // HI_CHG_DAYS = days since HI_CHG stepped up by more than the setting (Del2.hiChgMin)
-    var hiChg: Double? = nil     // HI_CHG = % the DEL2 highest (ta.highest(DELIV_QTY × CLOSE, 100 | 300)) rose at its last step up
+    var hiChg: Double? = nil     // HI_CHG = % the delivery chart's blue highest (ta.highest(metric, Length)) rose at its last step up
     var delsmaDays: Int? = nil   // DAYS_DELSMA = ta.barssince(DELSMA > threshold) (0 = true today, nil = never / not enough data)
     let day: String          // the stock's latest NSE day
 
@@ -1034,9 +1034,9 @@ enum Del2 {
         return out
     }
 
-    /// HI_CHG: how much ta.highest(DELIV_QTY × CLOSE, 100 | 300 — the chart's H100 / H300) rose, in %, the last
-    /// time it stepped up (on or before `end`). Drops when an old high leaves the window are not steps up.
-    static func hiChange(_ s: DeliverySeries, upTo end: Int, length L: Int = Del2.length, full: Bool = DeliveryColumns.full) -> Double? {
+    /// HI_CHG: how much the delivery chart's blue "highest" (ta.highest(Delivery metric, Length)) rose, in %, the
+    /// last time it stepped up (on or before `end`). Drops when an old high leaves the window are not steps up.
+    static func hiChange(_ s: DeliverySeries, upTo end: Int, length L: Int = DeliveryColumns.length, full: Bool = DeliveryColumns.full) -> Double? {
         let r = hiChangeSeries(s, upTo: end, length: L, full: full)
         return r.chg.last ?? nil
     }
@@ -1046,13 +1046,14 @@ enum Del2 {
 
     /// Per day: HI_CHG (the last step up's %, carried forward) and HI_CHG_DAYS (trading days since a step up of
     /// more than `minPct` %; 0 = today).
-    static func hiChangeSeries(_ s: DeliverySeries, upTo end: Int? = nil, length L: Int = Del2.length, full: Bool = DeliveryColumns.full,
+    static func hiChangeSeries(_ s: DeliverySeries, upTo end: Int? = nil, length L: Int = DeliveryColumns.length, full: Bool = DeliveryColumns.full,
                                minPct: Double = Del2.hiChgMin) -> (chg: [Double?], days: [Int?], step: [Bool]) {
-        let n = min(s.qty.count, s.close.count, (end ?? Int.max - 1) + 1)
+        // the delivery chart's blue "highest": ta.highest(<the chart's Delivery metric, e.g. smooth QTY>, Length)
+        let shown = DeliveryChartBasis.metric(signal: .current, basis: UserDefaults.standard.string(forKey: DeliveryChartBasis.key) ?? "")
+        let x = s.metric(shown)
+        let n = min(x.count, (end ?? Int.max - 1) + 1)
         guard n > 0 else { return ([], [], []) }
-        var deli = [Double](repeating: 0, count: n)
-        for i in 0..<n { deli[i] = s.qty[i] * s.close[i] }
-        let hi = highest(deli, L, full: full)
+        let hi = DeliverySignal.highest(Array(x.prefix(n)), length: L, full: full)
         var chg = [Double?](repeating: nil, count: n), days = [Int?](repeating: nil, count: n)
         var cur: Double? = nil, lastBig: Int? = nil
         var step = [Bool](repeating: false, count: n)

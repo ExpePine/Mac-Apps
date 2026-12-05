@@ -221,6 +221,6 @@ struct HiChgSetting: View {
         }
         .font(.caption)
         .onChange(of: minPct) { _ in DeliveryCenter.shared.refreshColumns() }
-        .help("Also shown in the delivery chart legend (Chart style → legend → HI_CHG)")
+        .help("HI_CHG = % the delivery chart's blue 'highest' rose at its last step up (follows the chart's Delivery metric and Length). Also in the chart legend and H+ markers.")
     }
 }

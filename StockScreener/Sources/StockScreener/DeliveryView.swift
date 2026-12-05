@@ -545,7 +545,7 @@ struct DeliveryMiniChart: View {
                     if L.contains(.steep) { steepMenu }
                 }
                 Toggle("H+", isOn: $hiChgMarks).toggleStyle(.button).controlSize(.mini).fixedSize()
-                    .help("Marker on every day the H100/H300 highest stepped up (HI_CHG > 0), labelled with the % — bright when above the HI_CHG_DAYS threshold")
+                    .help("Marker on every day the blue 'highest' stepped up (HI_CHG > 0), labelled with the % — bright when above the HI_CHG_DAYS threshold")
                 Toggle("W_", isOn: $showW).toggleStyle(.button).controlSize(.mini).fixedSize()
                     .help("W_ values (last week-end) in the legend + dashed W_DELSMA line")
                 Toggle("M_", isOn: $showM).toggleStyle(.button).controlSize(.mini).fixedSize()
@@ -708,7 +708,7 @@ struct DeliveryMiniChart: View {
         .onChange(of: hiChgMarks) { _ in push() }
         .onChange(of: range) { _ in push() }
         .onChange(of: metricRaw) { _ in push() }
-        .onChange(of: basis) { _ in push() }
+        .onChange(of: basis) { _ in push(); DeliveryCenter.shared.refreshColumns() }
         .onChange(of: colorScheme) { _ in push() }
         .onChange(of: layersRaw) { _ in push() }
         .onChange(of: t3Rev) { _ in push() }
