@@ -1047,24 +1047,25 @@ enum Del2 {
     /// Per day: HI_CHG (the last step up's %, carried forward) and HI_CHG_DAYS (trading days since a step up of
     /// more than `minPct` %; 0 = today).
     static func hiChangeSeries(_ s: DeliverySeries, upTo end: Int? = nil, length L: Int = Del2.length, full: Bool = DeliveryColumns.full,
-                               minPct: Double = Del2.hiChgMin) -> (chg: [Double?], days: [Int?]) {
+                               minPct: Double = Del2.hiChgMin) -> (chg: [Double?], days: [Int?], step: [Bool]) {
         let n = min(s.qty.count, s.close.count, (end ?? Int.max - 1) + 1)
-        guard n > 0 else { return ([], []) }
+        guard n > 0 else { return ([], [], []) }
         var deli = [Double](repeating: 0, count: n)
         for i in 0..<n { deli[i] = s.qty[i] * s.close[i] }
         let hi = highest(deli, L, full: full)
         var chg = [Double?](repeating: nil, count: n), days = [Int?](repeating: nil, count: n)
         var cur: Double? = nil, lastBig: Int? = nil
+        var step = [Bool](repeating: false, count: n)
         for i in 0..<n {
             if i > 0, let now = hi[i], let before = hi[i - 1], before > 0, now > before {
                 let pct = (now / before - 1) * 100
-                cur = pct
+                cur = pct; step[i] = true
                 if pct > minPct { lastBig = i }
             }
             chg[i] = cur
             days[i] = lastBig.map { i - $0 }
         }
-        return (chg, days)
+        return (chg, days, step)
     }
 
     static func series(_ s: DeliverySeries, upTo end: Int? = nil, length L: Int = Del2.length, full: Bool = DeliveryColumns.full)

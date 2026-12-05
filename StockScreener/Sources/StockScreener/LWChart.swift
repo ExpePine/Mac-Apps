@@ -303,11 +303,17 @@ struct LWChartData: Encodable {
             let showW = UserDefaults.standard.bool(forKey: "deliv.showW")
             if showM || showW { addMonthEnd(&d, s, dsmac: ds, month: showM, week: showW) }
             let hc = Del2.hiChangeSeries(s)
+            let hiMarks = UserDefaults.standard.object(forKey: "deliv.hiChgMarks") as? Bool ?? true
             let minPct = Del2.hiChgMin
             for i in s.days.indices where i < hc.chg.count {
                 guard let v = hc.chg[i] else { continue }
                 let since = hc.days[i].map { " · \($0)d since >\(Int(minPct))%" } ?? ""
                 d.hiChg[s.days[i]] = String(format: "HI_CHG %.1f%%", v) + since
+                // marker on each day the highest stepped up (HI_CHG > 0): "H+55"
+                if hiMarks, i < hc.step.count, hc.step[i] {
+                    d.markers.append(Marker(time: s.days[i], text: "H+\(Int(v.rounded()))", position: "aboveBar",
+                                            color: v > minPct ? "#FFD54F" : "#B0A060", shape: "arrowDown"))
+                }
             }
             // Trading days with no NSE row for this stock: keep their place on the date axis (empty bar)
             if let first = s.days.first, let last = s.days.last {
