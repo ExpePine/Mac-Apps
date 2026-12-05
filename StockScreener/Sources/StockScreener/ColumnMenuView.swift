@@ -50,6 +50,7 @@ struct ColumnMenuView: View {
             .controlSize(.small)
 
             DaysSinceEditor(column: name)
+            if name.contains("HI_CHG") { HiChgSetting() }
 
             if ["REV_YOY", "PAT_YOY", "REV_QOQ", "PAT_QOQ", "EARNINGS"].contains(where: { name.hasPrefix($0) }) {
                 GrowthDaysPicker(compact: true)
@@ -203,5 +204,23 @@ extension ScreenerViewModel {
             if let i = table.index(of: r.condition.column) { out.insert(i) }
         }
         return out
+    }
+}
+
+
+/// HI_CHG_DAYS threshold: a step up of the highest by more than this % starts the count again.
+struct HiChgSetting: View {
+    @AppStorage("hichg.min") private var minPct = 20.0
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("HI_CHG_DAYS counts days since HI_CHG >")
+            TextField("", value: $minPct, format: .number).frame(width: 46).textFieldStyle(.roundedBorder)
+            Stepper("", value: $minPct, in: 0...1000, step: 5).labelsHidden()
+            Text("%")
+        }
+        .font(.caption)
+        .onChange(of: minPct) { _ in DeliveryCenter.shared.refreshColumns() }
+        .help("Also shown in the delivery chart legend (Chart style → legend → HI_CHG)")
     }
 }

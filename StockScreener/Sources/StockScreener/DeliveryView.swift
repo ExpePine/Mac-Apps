@@ -466,6 +466,7 @@ struct DeliveryMiniChart: View {
     @AppStorage("deliv.addDeals") private var addDeals = false
     @AppStorage("deliv.showM") private var showM = true
     @AppStorage("deliv.showW") private var showW = false
+    @AppStorage("hichg.min") private var hiChgMin = 20.0
     let symbol: String
     @ObservedObject var lw: LWChartHolder
     var syncNote: String? = nil
@@ -700,6 +701,7 @@ struct DeliveryMiniChart: View {
         .onChange(of: addDeals) { _ in push() }
         .onChange(of: showM) { _ in push() }
         .onChange(of: showW) { _ in push() }
+        .onChange(of: hiChgMin) { _ in push() }
         .onChange(of: range) { _ in push() }
         .onChange(of: metricRaw) { _ in push() }
         .onChange(of: basis) { _ in push() }
