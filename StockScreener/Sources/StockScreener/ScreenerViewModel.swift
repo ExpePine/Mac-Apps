@@ -492,6 +492,7 @@ final class ScreenerViewModel: ObservableObject {
     /// and Safety (ta.sma(DELIV_QTY, 100) × 0.05) from the stored NSE delivery data.
     private func withDeliveryColumns(_ t: SheetTable) -> SheetTable {
         monthMemo = [:]                                   // delivery data may have changed
+        Del2.syncDeals()                                  // deal ₹ by day for DEAL_BUY / SELL / NET / DEALSIZE
         let dc = DeliveryCenter.shared
         guard !dc.storedDays.isEmpty else { return t }
         // Same day as the sheet's data (or the last NSE day before it), not each stock's own last row
@@ -560,12 +561,22 @@ final class ScreenerViewModel: ObservableObject {
             let hcd: Double? = c?.hiChgDays.map(Double.init)
             cells.append(f(hc, "%.1f"))
             cells.append(f(hcd, "%.0f"))
+            let dn: Double? = c.map { ($0.dealBuy ?? 0) - ($0.dealSell ?? 0) }
+            let dsz: Double? = c.map { ($0.dealBuy ?? 0) + ($0.dealSell ?? 0) }
+            let more: [Double?] = [c?.dLine, c?.dHigh, c?.dSma22, c?.dSma66, c?.dPrank, c?.delivPct, c?.dealBuy, c?.dealSell, dn, dsz]
+            let fmts = ["%.2f", "%.2f", "%.2f", "%.2f", "%.1f", "%.0f", "%.2f", "%.2f", "%.2f", "%.2f"]
+            for (k, v) in more.enumerated() { cells.append(f(v, fmts[k])) }
             var nums: [Double?] = row.numbers
             nums += [d, sf, pr, jp, ms, sk, t3]
             nums += [ht, dd, dc, d2, d2c, cdl, nil, dp, sz, zp, zd, hc, hcd]
+            nums += more
             return SheetRow(id: row.id, cells: cells, numbers: nums)
         }
-        let extra = [dName, sName, pName, jName, mName, kName, tName, hName, yName, cName] + d2Names + [serName, dpName, szName, zpName, zdName, nm("HI_CHG"), nm("HI_CHG_DAYS")]
+        var extra: [String] = [dName, sName, pName, jName, mName, kName, tName, hName, yName, cName]
+        extra += d2Names
+        extra += [serName, dpName, szName, zpName, zdName, nm("HI_CHG"), nm("HI_CHG_DAYS")]
+        for n in ["DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
+                  "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE"] { extra.append(nm(n)) }
         // monthly / weekly versions: M_ / W_ + each column = its value at the end of the last completed month / week
         let mExtra = ["M_", "W_"].flatMap { p in extra.map { e -> String in
             let b = e.hasSuffix(" (NSE)") ? String(e.dropLast(6)) : e

@@ -580,6 +580,15 @@ struct DeliveryColumns {
     var delSmaC: Double? = nil   // DELSMAC = ta.percentrank((S / S[1] − 1) × 100, 300), S = the selected Delivery signal
     var del2: Double? = nil      // DEL2 = DELI × 100 / ta.highest(DELI, 100 or 300), DELI = DELIV_QTY × CLOSE
     var del2c: Double? = nil     // DEL2C = ta.valuewhen(DEL2 == 100, close, 0)
+    // the delivery chart's own lines on that day (₹ Cr or crore shares, like the legend)
+    var dLine: Double? = nil     // DELIV_LINE  (orange: smooth QTY …)
+    var dHigh: Double? = nil     // DELIV_HIGH  (blue highest)
+    var dSma22: Double? = nil    // DELIV_SMA22
+    var dSma66: Double? = nil    // DELIV_SMA66
+    var dPrank: Double? = nil    // DELIV_PRANK (percentrank of the orange line, Length)
+    var delivPct: Double? = nil  // DELIV_PCT   (deliv %)
+    var dealBuy: Double? = nil   // DEAL_BUY ₹ Cr that day
+    var dealSell: Double? = nil  // DEAL_SELL ₹ Cr that day
     var hiChgDays: Int? = nil    // HI_CHG_DAYS = days since HI_CHG stepped up by more than the setting (Del2.hiChgMin)
     var hiChg: Double? = nil     // HI_CHG = % the delivery chart's blue highest (ta.highest(metric, Length)) rose at its last step up
     var delsmaDays: Int? = nil   // DAYS_DELSMA = ta.barssince(DELSMA > threshold) (0 = true today, nil = never / not enough data)
@@ -602,7 +611,15 @@ struct DeliveryColumns {
         let safety: Double? = i >= 99 ? s.qty[(i - 99)...i].reduce(0, +) / 100 * 0.05 : nil
         let mode = UserDefaults.standard.integer(forKey: "deliv.jumpMode")
         let d2 = Del2.series(s, upTo: i)
-        return DeliveryColumns(dlvr: dlvr, safety: safety, pctRank: percentRank(s.qty, length: 300, at: i),
+        let cl = Del2.chartLine(s)
+        let line = Array(cl.line.prefix(i + 1))
+        func smaAt(_ n: Int) -> Double? {
+            guard i >= n - 1, i < cl.base.count else { return nil }
+            return cl.base[(i - n + 1)...i].reduce(0, +) / Double(n) / 1e7
+        }
+        let hiNow: Double? = line.isEmpty ? nil : (DeliverySignal.highest(line, length: length, full: full).last ?? nil)
+        let dv = Del2.dealValue[s.symbol.uppercased()]?[s.days[i]]
+        var c = DeliveryColumns(dlvr: dlvr, safety: safety, pctRank: percentRank(s.qty, length: 300, at: i),
                                jump: DeliverySignal.jump(m, at: i, mode: mode), delSma: delSma(m, at: i, smaLength: hiSma),
                                streak: StreakDef.current.streak(m, at: i),
                                t3Color: T3Def.current.color(T3Def.current.source(s, upTo: i)),
@@ -613,6 +630,13 @@ struct DeliveryColumns {
                                hiChgDays: Del2.hiChangeSeries(s, upTo: i).days.last ?? nil,
                                hiChg: Del2.hiChange(s, upTo: i),
                                delsmaDays: DelsmaDaysDef.current.days(m, at: i, smaLength: hiSma), day: latestDay)
+        c.dLine = i < cl.line.count ? cl.line[i] / 1e7 : nil
+        c.dHigh = hiNow.map { $0 / 1e7 }
+        c.dSma22 = smaAt(22); c.dSma66 = smaAt(66)
+        c.dPrank = percentRank(cl.line, length: length, at: i)
+        c.delivPct = i < s.per.count ? s.per[i] : nil
+        c.dealBuy = dv?.0 ?? 0; c.dealSell = dv?.1 ?? 0
+        return c
     }
 
     /// SMA length for HI/T3: follows Delivery Analysis' Signal (66 when ta.sma(…, 66) is picked, else 22).
@@ -1047,10 +1071,35 @@ enum Del2 {
         return r.chg.last ?? nil
     }
 
+    /// The delivery chart's orange line (its Delivery metric, Raw / Smooth, deal shares added when "+ to delivery"
+    /// is on) and the raw series its sma22 / sma66 lines are taken from (shares for a QTY metric, else ₹ value).
+    static func chartLine(_ s: DeliverySeries) -> (line: [Double], base: [Double]) {
+        let shown = DeliveryChartBasis.metric(signal: .current, basis: UserDefaults.standard.string(forKey: DeliveryChartBasis.key) ?? "")
+        var src = s
+        if let add = dealQty[s.symbol.uppercased()], !add.isEmpty {
+            for (i, d) in s.days.enumerated() where i < src.qty.count { if let q = add[d] { src.qty[i] += q } }
+        }
+        return (src.metric(shown), shown == .qty ? src.qty : src.metric(value: true))
+    }
+
+    /// Deal ₹ Cr by symbol → day: (buy, sell). Always kept (DEAL_BUY / DEAL_SELL / DEAL_NET / DEALSIZE columns).
+    static var dealValue: [String: [String: (Double, Double)]] = [:]
+
     /// Deal shares by symbol → day, set (on the main thread) while the chart's "+ to delivery" is on; empty otherwise.
     static var dealQty: [String: [String: Double]] = [:]
 
     @MainActor static func syncDeals() {
+        var dv: [String: [String: (Double, Double)]] = [:]
+        for (sym, list) in DealsCenter.shared.bySymbol {
+            var m: [String: (Double, Double)] = [:]
+            for d in list {
+                var e = m[d.day] ?? (0, 0)
+                if d.isBuy { e.0 += d.valueCr } else { e.1 += d.valueCr }
+                m[d.day] = e
+            }
+            dv[sym.uppercased()] = m
+        }
+        dealValue = dv
         guard DeliverySeries.addDeals else { dealQty = [:]; return }
         var m: [String: [String: Double]] = [:]
         for sym in DealsCenter.shared.bySymbol.keys { m[sym.uppercased()] = DealsCenter.shared.dealQtyByDay(sym) }
@@ -1065,14 +1114,7 @@ enum Del2 {
     static func hiChangeSeries(_ s: DeliverySeries, upTo end: Int? = nil, length L: Int = DeliveryColumns.length, full: Bool = DeliveryColumns.full,
                                minPct: Double = Del2.hiChgMin) -> (chg: [Double?], days: [Int?], step: [Bool]) {
         // the delivery chart's blue "highest": ta.highest(<the chart's Delivery metric, e.g. smooth QTY>, Length)
-        let shown = DeliveryChartBasis.metric(signal: .current, basis: UserDefaults.standard.string(forKey: DeliveryChartBasis.key) ?? "")
-        // "+ to delivery" on the chart adds bulk / block deal shares to the quantity — the blue line then includes
-        // them, so HI_CHG does too
-        var src = s
-        if let add = Del2.dealQty[s.symbol.uppercased()], !add.isEmpty {
-            for (i, d) in s.days.enumerated() where i < src.qty.count { if let q = add[d] { src.qty[i] += q } }
-        }
-        let x = src.metric(shown)
+        let x = chartLine(s).line
         let n = min(x.count, (end ?? Int.max - 1) + 1)
         guard n > 0 else { return ([], [], []) }
         let hi = DeliverySignal.highest(Array(x.prefix(n)), length: L, full: full)

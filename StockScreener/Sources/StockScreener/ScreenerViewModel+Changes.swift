@@ -38,7 +38,9 @@ extension ScreenerViewModel {
     /// Every column the app computes from NSE delivery data (stored snapshots hold only the sheet, so these are
     /// empty for past days until recomputed here).
     static let deliveryColumnNames = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3",
-                                      "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "NSE_SERIES", "DEAL_PRANK", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "HI_CHG", "HI_CHG_DAYS"]
+                                      "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "NSE_SERIES", "DEAL_PRANK", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "HI_CHG", "HI_CHG_DAYS",
+                                      "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
+                                      "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE"]
     static func isDeliveryColumn(_ h: String) -> Bool {
         var base = h.hasSuffix(" (NSE)") ? String(h.dropLast(6)) : h
         if base.hasPrefix("M_") || base.hasPrefix("W_") { base = String(base.dropFirst(2)) }   // monthly / weekly versions (M_DELSMA, W_DELSMA …)
@@ -176,7 +178,9 @@ extension ScreenerViewModel {
             .map { (n: $0.element.hasSuffix(" (NSE)") ? String($0.element.dropLast(6)) : $0.element, i: $0.offset) }
         guard !idx.isEmpty else { return t }
         // the per-stock delivery columns (the costly part) only when one of them is wanted
-        let basic: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3", "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "HI_CHG", "HI_CHG_DAYS"]
+        let basic: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3", "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "HI_CHG", "HI_CHG_DAYS",
+                     "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
+                     "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE"]
         let needCols = idx.contains { basic.contains($0.n) }
         // only the stocks in this table (a one-row table — the trace-back — then costs one stock, not all of them)
         let cols: [String: DeliveryColumns] = {
@@ -246,6 +250,16 @@ extension ScreenerViewModel {
                 case "DEL2C": v = c?.del2c; f = "%.2f"
                 case "HI_CHG": v = c?.hiChg; f = "%.1f"
                 case "HI_CHG_DAYS": v = c?.hiChgDays.map(Double.init); f = "%.0f"
+                case "DELIV_LINE": v = c?.dLine; f = "%.2f"
+                case "DELIV_HIGH": v = c?.dHigh; f = "%.2f"
+                case "DELIV_SMA22": v = c?.dSma22; f = "%.2f"
+                case "DELIV_SMA66": v = c?.dSma66; f = "%.2f"
+                case "DELIV_PRANK": v = c?.dPrank; f = "%.1f"
+                case "DELIV_PCT": v = c?.delivPct; f = "%.0f"
+                case "DEAL_BUY": v = c?.dealBuy; f = "%.2f"
+                case "DEAL_SELL": v = c?.dealSell; f = "%.2f"
+                case "DEAL_NET": v = c.map { ($0.dealBuy ?? 0) - ($0.dealSell ?? 0) }; f = "%.2f"
+                case "DEALSIZE": v = c.map { ($0.dealBuy ?? 0) + ($0.dealSell ?? 0) }; f = "%.2f"
                 default:                                   // C/DL2C on that day
                     let close = Self.close(of: sym, on: day, prices: priceBook.series(for: sym), nse: dc.book.series[sym])
                     v = (close != nil && (c?.del2c ?? 0) > 0) ? close! / c!.del2c! : nil; f = "%.3f"
