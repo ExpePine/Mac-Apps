@@ -213,7 +213,8 @@ extension ScreenerViewModel {
                 }
                 if n == "Z_PRANK" || n == "Z_PRANK_DAYS" {
                     var v: Double? = nil
-                    if let bs = dc.book.series[sym], let k = bs.days.lastIndex(where: { $0 <= day }) {
+                    if let c = cols[sym] { v = n == "Z_PRANK" ? c.zPRank : c.zDays.map(Double.init) }
+                    else if let bs = dc.book.series[sym], let k = bs.days.lastIndex(where: { $0 <= day }) {
                         let r = Steep.zAndPRank(bs, at: k)
                         v = n == "Z_PRANK" ? r.pr : r.days.map(Double.init)
                     }

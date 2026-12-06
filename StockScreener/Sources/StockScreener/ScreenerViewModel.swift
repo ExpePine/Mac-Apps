@@ -65,6 +65,7 @@ final class ScreenerViewModel: ObservableObject {
     var timelineCache: [String: SheetTable] = [:]
     /// M_ / W_ columns: the table's delivery columns on a month- / week-end day, by stock (see fillMonthColumns).
     var monthMemo: [String: [String: [String: (String, Double?)]]] = [:]
+    var monthMemoRev = -1
     var timelineCacheOrder: [String] = []
     var timelinePlayTask: Task<Void, Never>?
     var timelineLoadTask: Task<Void, Never>?
@@ -491,7 +492,9 @@ final class ScreenerViewModel: ObservableObject {
     /// Adds DLVR (₹ Cr on the day ta.highest(DELIV_QTY×CLOSE, 300) updated — the latest NSE day — else blank)
     /// and Safety (ta.sma(DELIV_QTY, 100) × 0.05) from the stored NSE delivery data.
     private func withDeliveryColumns(_ t: SheetTable) -> SheetTable {
-        monthMemo = [:]                                   // delivery data may have changed
+        if monthMemoRev != DeliveryCenter.shared.revision {   // delivery data changed: month / week ends again
+            monthMemo = [:]; monthMemoRev = DeliveryCenter.shared.revision
+        }
         Del2.syncDeals()                                  // deal ₹ by day for DEAL_BUY / SELL / NET / DEALSIZE
         let dc = DeliveryCenter.shared
         guard !dc.storedDays.isEmpty else { return t }
@@ -536,24 +539,17 @@ final class ScreenerViewModel: ObservableObject {
             let d2 = c?.del2, d2c = c?.del2c
             let cdl: Double? = (now != nil && d2c != nil && d2c! > 0) ? now! / d2c! : nil
             // NSE SERIES on that day (EQ, BE, BZ, SM …)
-            var code = ""
-            if let bs = book.series[sym], let i = bs.days.lastIndex(where: { $0 <= asOf }), i < bs.seriesCode.count { code = bs.seriesCode[i] }
+            let code = c?.seriesCode ?? ""
             func f(_ v: Double?, _ fmtS: String) -> String { v.map { String(format: fmtS, $0) } ?? "" }
             var cells: [String] = row.cells
             cells.append(d == 0 ? "0" : String(format: "%.2f", d))
             cells += [f(sf, "%.0f"), f(pr, "%.1f"), f(jp, "%.2f"), f(ms, "%.1f"), f(sk, "%.0f")]
             cells += [f(t3, "%.0f"), f(ht, "%.2f"), f(dd, "%.0f"), f(dc, "%.1f"), f(d2, "%.1f")]
             cells += [f(d2c, "%.2f"), f(cdl, "%.3f"), code]
-            var dp: Double? = nil
-            if dealsOn, let bs = book.series[sym], let k = bs.days.lastIndex(where: { $0 <= asOf }) {
-                dp = DealsCenter.dealPRank(DealsCenter.shared.sizeByDay(sym), axis: Array(bs.days[...k])).last ?? nil
-            }
+            // worked out with the other delivery columns in the background (cached per NSE day)
+            let dp: Double? = dealsOn ? c?.dealPR : nil
             cells.append(f(dp, "%.1f"))
-            var sz: Double? = nil, zp: Double? = nil, zd: Double? = nil
-            if let bs = book.series[sym], let k = bs.days.lastIndex(where: { $0 <= asOf }) {
-                let r = Steep.zAndPRank(bs, at: k)
-                sz = r.z.map { ($0 * 100).rounded() / 100 }; zp = r.pr; zd = r.days.map(Double.init)
-            }
+            let sz: Double? = c?.steepZ, zp: Double? = c?.zPRank, zd: Double? = c?.zDays.map(Double.init)
             cells.append(f(sz, "%.2f"))
             cells.append(f(zp, "%.1f"))
             cells.append(f(zd, "%.0f"))

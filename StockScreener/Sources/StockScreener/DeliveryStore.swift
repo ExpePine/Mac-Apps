@@ -197,15 +197,22 @@ struct DeliveryBook {
     private static func buildUntimed(days: [String], load: (String) -> [DeliveryRow]) -> DeliveryBook {
         var book = DeliveryBook(days: days)
         let renamed = !SymbolRenames.shared.isEmpty
-        for d in days {
+        // reading + unpacking + parsing the day files is most of the time: do it on all cores, then merge in order
+        var perDay = [[String: DeliveryRow]](repeating: [:], count: days.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: days.count) { k in
             var best: [String: DeliveryRow] = [:]
-            for r0 in load(d) where equitySeries.contains(r0.series) {
+            for r0 in load(days[k]) where equitySeries.contains(r0.series) {
                 // a renamed stock: its days under the old NSE symbol join the new one's history
                 var r = r0
                 if renamed { r.symbol = SymbolRenames.shared.current(r0.symbol) }
                 if let e = best[r.symbol], e.series == "EQ" || (r.series != "EQ" && e.delivQty >= r.delivQty) { continue }
                 best[r.symbol] = r
             }
+            lock.lock(); perDay[k] = best; lock.unlock()
+        }
+        for (k, d) in days.enumerated() {
+            let best = perDay[k]
             for (s, r) in best {
                 book.series[s, default: DeliverySeries(symbol: s)].days.append(d)
                 book.series[s]!.qty.append(r.delivQty)
@@ -589,6 +596,11 @@ struct DeliveryColumns {
     var delivPct: Double? = nil  // DELIV_PCT   (deliv %)
     var dealBuy: Double? = nil   // DEAL_BUY ₹ Cr that day
     var dealSell: Double? = nil  // DEAL_SELL ₹ Cr that day
+    var steepZ: Double? = nil    // STEEP_Z
+    var zPRank: Double? = nil    // Z_PRANK
+    var zDays: Int? = nil        // Z_PRANK_DAYS
+    var dealPR: Double? = nil    // DEAL_PRANK
+    var seriesCode = ""          // NSE_SERIES
     var hiChgDays: Int? = nil    // HI_CHG_DAYS = days since HI_CHG stepped up by more than the setting (Del2.hiChgMin)
     var hiChg: Double? = nil     // HI_CHG = % the delivery chart's blue highest (ta.highest(metric, Length)) rose at its last step up
     var delsmaDays: Int? = nil   // DAYS_DELSMA = ta.barssince(DELSMA > threshold) (0 = true today, nil = never / not enough data)
@@ -636,6 +648,14 @@ struct DeliveryColumns {
         c.dPrank = percentRank(cl.line, length: length, at: i)
         c.delivPct = i < s.per.count ? s.per[i] : nil
         c.dealBuy = dv?.0 ?? 0; c.dealSell = dv?.1 ?? 0
+        let zr = Steep.zAndPRank(s, at: i)
+        c.steepZ = zr.z.map { ($0 * 100).rounded() / 100 }; c.zPRank = zr.pr; c.zDays = zr.days
+        if let sizes = Del2.dealValue[s.symbol.uppercased()], !sizes.isEmpty {
+            var sz: [String: Double] = [:]
+            for (d, v) in sizes { sz[d] = v.0 + v.1 }
+            c.dealPR = DealsCenter.dealPRank(sz, axis: Array(s.days[...i])).last ?? nil
+        }
+        c.seriesCode = i < s.seriesCode.count ? s.seriesCode[i] : ""
         return c
     }
 
@@ -859,7 +879,11 @@ struct DeliveryColumns {
         reload()
     }
 
+    private var reloadAgain = false
+
     func reload() {
+        // one build at a time; asks during a build are merged into one more build afterwards
+        if isLoading { reloadAgain = true; return }
         if SymbolRenames.shared.isEmpty { _ = SymbolBook.load() }          // NSE renames, before the history is built
         isLoading = true
         Task {
@@ -875,6 +899,7 @@ struct DeliveryColumns {
             // the latest day was just worked out in the background — keep it, so the Filter doesn't redo it on the main thread
             self.colCache = (self.revision, b.days.last ?? "", cols)
             self.onReload?()
+            if self.reloadAgain { self.reloadAgain = false; self.reload(); return }
             // once per session: find days missing against the trading calendar and fetch them
             if !self.repairedThisSession, !days.isEmpty, !DemoShots.active {
                 self.repairedThisSession = true

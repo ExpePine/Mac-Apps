@@ -114,7 +114,12 @@ extension ScreenerViewModel {
             return (c.rows, table)
         }
         guard let data = HistoryStore.load(prev), let aligned = ScreenerViewModel.align(data, to: table) else { return nil }
-        let t = withDeliveryValues(aligned, asOf: prev)
+        // only the columns something looks at: cell rules, the Filter's columns (change borders), tracker watches —
+        // the full set (every M_ / W_ column…) costs several seconds per rebuild
+        var used = Set(settings.cellRules.map(\.condition.column))
+        used.formUnion(settings.filterColumns)
+        used.formUnion(TrackerCenter.shared.file.watches.map(\.column))
+        let t = withDeliveryValues(aligned, asOf: prev, only: used)
         var map: [String: SheetRow] = [:]
         for r in t.rows { map[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()] = r }
         Self.prevCache = (prev, map, table.headers)
