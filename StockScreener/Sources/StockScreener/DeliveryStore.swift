@@ -192,6 +192,9 @@ struct DeliveryBook {
 
     /// Builds per-symbol series from stored days (EQ preferred when a symbol trades in several series).
     static func build(days: [String], load: (String) -> [DeliveryRow]) -> DeliveryBook {
+        Profiler.shared.measure("NSE history · build from files") { buildUntimed(days: days, load: load) }
+    }
+    private static func buildUntimed(days: [String], load: (String) -> [DeliveryRow]) -> DeliveryBook {
         var book = DeliveryBook(days: days)
         let renamed = !SymbolRenames.shared.isEmpty
         for d in days {
@@ -717,6 +720,9 @@ struct DeliveryColumns {
 
     /// Every stock's values on the stored NSE day closest to (not after) `asOf`.
     static func all(_ b: DeliveryBook, asOf: String? = nil) -> [String: DeliveryColumns] {
+        Profiler.shared.measure("Delivery columns · all stocks") { allUntimed(b, asOf: asOf) }
+    }
+    private static func allUntimed(_ b: DeliveryBook, asOf: String?) -> [String: DeliveryColumns] {
         let day = asOf.flatMap { a in b.days.last(where: { $0 <= a }) } ?? b.days.last ?? ""
         var out: [String: DeliveryColumns] = [:]
         for (sym, s) in b.series { out[sym] = of(s, latestDay: day) }

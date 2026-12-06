@@ -733,8 +733,16 @@ final class ScreenerViewModel: ObservableObject {
 
     private func setTable(_ downloaded: SheetTable) {
         rawTable = downloaded
-        let base = withScores(withEarningsColumns(withPriceT3Columns(withIntradayColumns(withPineColumns(withDeliveryColumns(withManualSymbols(downloaded.renamed(with: settings.columnAliases))))))))
-        let newTable = withWeights(base)
+        // each step timed for the Profiler window
+        let P = Profiler.shared
+        let t0 = P.measure("Table · manual symbols") { withManualSymbols(downloaded.renamed(with: settings.columnAliases)) }
+        let t1 = P.measure("Table · delivery columns") { withDeliveryColumns(t0) }
+        let t2 = P.measure("Table · Pine columns") { withPineColumns(t1) }
+        let t3 = P.measure("Table · intraday columns") { withIntradayColumns(t2) }
+        let t4 = P.measure("Table · price T3 columns") { withPriceT3Columns(t3) }
+        let t5 = P.measure("Table · earnings columns") { withEarningsColumns(t4) }
+        let base = P.measure("Table · scores") { withScores(t5) }
+        let newTable = P.measure("Table · weights") { withWeights(base) }
         table = newTable
         if let c = importSortColumn, c >= newTable.headers.count { importSortColumn = nil }
         painter = makePainter(newTable)

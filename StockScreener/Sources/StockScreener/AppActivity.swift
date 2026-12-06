@@ -22,10 +22,12 @@ import Combine
         let i = active.firstIndex { $0.src == src }
         if let text, !text.isEmpty {
             if let i { if active[i].text != text { active[i].text = text } }
-            else { active.append((src, text)); add("\(src) · \(text)") }
+            else { active.append((src, text)); add("\(src) · \(text)"); Profiler.shared.began(src) }
         } else if let i {
             active.remove(at: i)
-            add("\(src) · done")
+            let t0 = Profiler.shared.open[src]
+            Profiler.shared.ended(src)
+            add("\(src) · done" + (t0.map { " in " + ProfilerView.dur(Profiler.shared.since - $0) } ?? ""))
         }
     }
 
@@ -46,6 +48,7 @@ import Combine
     func start(_ vm: ScreenerViewModel) {
         guard !started else { return }
         started = true
+        Profiler.shared.startWatchdog()
         add("App started")
 
         func count(_ p: (Int, Int)) -> String { p.1 > 0 ? "\(p.0)/\(p.1)" : "working…" }
