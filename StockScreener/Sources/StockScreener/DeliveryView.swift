@@ -467,7 +467,6 @@ struct DeliveryMiniChart: View {
     @AppStorage("deliv.showM") private var showM = true
     @AppStorage("deliv.showW") private var showW = false
     @AppStorage("hichg.min") private var hiChgMin = 20.0
-    @AppStorage("deliv.hiChgMarks") private var hiChgMarks = true
     let symbol: String
     @ObservedObject var lw: LWChartHolder
     var syncNote: String? = nil
@@ -544,8 +543,6 @@ struct DeliveryMiniChart: View {
                     layerToggle(.steep, L)
                     if L.contains(.steep) { steepMenu }
                 }
-                Toggle("H+", isOn: $hiChgMarks).toggleStyle(.button).controlSize(.mini).fixedSize()
-                    .help("Marker on every day the blue 'highest' stepped up (HI_CHG > 0), labelled with the % — bright when above the HI_CHG_DAYS threshold")
                 Toggle("W_", isOn: $showW).toggleStyle(.button).controlSize(.mini).fixedSize()
                     .help("W_ values (last week-end) in the legend + dashed W_DELSMA line")
                 Toggle("M_", isOn: $showM).toggleStyle(.button).controlSize(.mini).fixedSize()
@@ -705,7 +702,6 @@ struct DeliveryMiniChart: View {
         .onChange(of: showM) { _ in push() }
         .onChange(of: showW) { _ in push() }
         .onChange(of: hiChgMin) { _ in push() }
-        .onChange(of: hiChgMarks) { _ in push() }
         .onChange(of: range) { _ in push() }
         .onChange(of: metricRaw) { _ in push() }
         .onChange(of: basis) { _ in push(); DeliveryCenter.shared.refreshColumns() }
