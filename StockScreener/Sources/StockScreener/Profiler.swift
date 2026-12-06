@@ -109,7 +109,9 @@ final class Profiler: @unchecked Sendable {
 
 @MainActor final class ProfilerSampler: ObservableObject {
     struct Page: Identifiable { let id: pid_t; var label: String; var mb: Double; var cpu: Double }
-    @Published var appMB = 0.0, appCPU = 0.0, webMB = 0.0
+    @Published var appMB = 0.0
+    @Published var appCPU = 0.0
+    @Published var webMB = 0.0
     @Published var pages: [Page] = []
     @Published var history: [(t: Double, app: Double, web: Double)] = []
     private var lastCPU: [pid_t: (Double, Double)] = [:]      // pid → (cpu seconds, wall time)
