@@ -423,6 +423,7 @@ struct FormulaDaysView: View {
     @State private var cell: (formula: String, day: String)?
     @State private var showCell = false
     @State private var leadMath: LeadMath?
+    @State private var showBefore = false
     @State private var saveNote = ""
     @State private var askNote = false
     @State private var showSaved = false
@@ -559,6 +560,10 @@ struct FormulaDaysView: View {
                 }
                 .padding(12)
             }
+        Button("Before the moves") { showBefore = true }
+            .disabled(leadMath == nil || c.running)
+            .help("Reverse view: for every big move, which of your formulas were true just before it")
+            .sheet(isPresented: $showBefore) { if let lm = leadMath { BeforeMovesView(lm: lm).environmentObject(vm) } }
         Button("Saved (\(snapshots.list.count))") { showSaved = true }
             .sheet(isPresented: $showSaved) { FCountsSnapshotsView() }
     }

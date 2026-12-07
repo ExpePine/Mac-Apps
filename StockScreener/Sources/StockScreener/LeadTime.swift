@@ -317,6 +317,13 @@ struct LeadTimeView: View {
         baseRate = allDays > 0 ? Double(allHit) / Double(allDays) * 100 : nil
     }
 
+    /// Every big move that started inside the counted days: (stock, start day).
+    var moves: [(sym: String, day: String)] {
+        var out: [(String, String)] = []
+        for (sym, p) in px { for i in p.starts where p.ds[i] >= first && p.ds[i] <= last { out.append((sym, p.ds[i])) } }
+        return out.sorted { $0.1 > $1.1 }
+    }
+
     func stats(_ perDay: [String: [String]?], lookback: Int) -> Result {
         var trueOn: [String: Set<String>] = [:]
         for (d, syms) in perDay { for s in syms ?? [] { trueOn[s, default: []].insert(d) } }
