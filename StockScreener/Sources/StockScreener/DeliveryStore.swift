@@ -596,7 +596,7 @@ struct DeliveryColumns {
     var delivPct: Double? = nil  // DELIV_PCT   (deliv %)
     var dealBuy: Double? = nil   // DEAL_BUY ₹ Cr that day
     var dealSell: Double? = nil  // DEAL_SELL ₹ Cr that day
-    var hiGrow: Double? = nil    // HI_GROW = highest ÷ highest[N] (N = setting: 10, 20, 30 … trading days)
+    var lineGrow: Double? = nil  // LINE_GROW = smooth line ÷ smooth line[N] (N = setting: 10, 20, 30 … trading days)
     /// HI_RATIO = blue highest ÷ orange line (e.g. smooth QTY): 1.00 = the line is at its highest, 2.00 = half of it
     var hiRatio: Double? { guard let h = dHigh, let l = dLine, l > 0 else { return nil }; return h / l }
     var steepZ: Double? = nil    // STEEP_Z
@@ -634,8 +634,7 @@ struct DeliveryColumns {
         }
         let hiArr: [Double?] = line.isEmpty ? [] : DeliverySignal.highest(line, length: length, full: full)
         let hiNow: Double? = hiArr.last ?? nil
-        let gN = Del2.hiGrowN
-        let hiPast: Double? = hiArr.count > gN ? hiArr[hiArr.count - 1 - gN] : nil
+        let gN = Del2.lineGrowN
         let dv = Del2.dealValue[s.symbol.uppercased()]?[s.days[i]]
         var c = DeliveryColumns(dlvr: dlvr, safety: safety, pctRank: percentRank(s.qty, length: 300, at: i),
                                jump: DeliverySignal.jump(m, at: i, mode: mode), delSma: delSma(m, at: i, smaLength: hiSma),
@@ -650,7 +649,7 @@ struct DeliveryColumns {
                                delsmaDays: DelsmaDaysDef.current.days(m, at: i, smaLength: hiSma), day: latestDay)
         c.dLine = i < cl.line.count ? cl.line[i] / 1e7 : nil
         c.dHigh = hiNow.map { $0 / 1e7 }
-        if let a = hiNow, let b = hiPast, b > 0 { c.hiGrow = a / b }
+        if i >= gN, i < cl.line.count, cl.line[i - gN] > 0 { c.lineGrow = cl.line[i] / cl.line[i - gN] }
         c.dSma22 = smaAt(22); c.dSma66 = smaAt(66)
         c.dPrank = percentRank(cl.line, length: length, at: i)
         c.delivPct = i < s.per.count ? s.per[i] : nil
@@ -1138,8 +1137,8 @@ enum Del2 {
         dealQty = m
     }
 
-    /// HI_GROW's N: compare the blue highest with its value this many trading days earlier.
-    static var hiGrowN: Int { max(1, UserDefaults.standard.object(forKey: "hi.growN") as? Int ?? 10) }
+    /// LINE_GROW's N: compare the orange line (smooth QTY …) with its value this many trading days earlier.
+    static var lineGrowN: Int { max(1, UserDefaults.standard.object(forKey: "line.growN") as? Int ?? 10) }
 
     /// HI_CHG_DAYS threshold: days since HI_CHG last stepped up by more than this many % (setting, default 20).
     static var hiChgMin: Double { UserDefaults.standard.object(forKey: "hichg.min") as? Double ?? 20 }

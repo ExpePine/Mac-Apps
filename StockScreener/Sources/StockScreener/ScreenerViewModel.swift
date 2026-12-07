@@ -270,7 +270,7 @@ final class ScreenerViewModel: ObservableObject {
             }
             if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedLH2") {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedLH2")
-                for n in ["DELIV_LINE", "DELIV_HIGH", "HI_GROW"] where !self.settings.filterColumns.contains(n) { self.settings.filterColumns.append(n) }
+                for n in ["DELIV_LINE", "DELIV_HIGH", "LINE_GROW"] where !self.settings.filterColumns.contains(n) { self.settings.filterColumns.append(n) }
             }
             if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedHC2") {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedHC2")
@@ -567,7 +567,7 @@ final class ScreenerViewModel: ObservableObject {
             cells.append(f(hcd, "%.0f"))
             let dn: Double? = c.map { ($0.dealBuy ?? 0) - ($0.dealSell ?? 0) }
             let dsz: Double? = c.map { ($0.dealBuy ?? 0) + ($0.dealSell ?? 0) }
-            let more: [Double?] = [c?.dLine, c?.dHigh, c?.dSma22, c?.dSma66, c?.dPrank, c?.delivPct, c?.dealBuy, c?.dealSell, dn, dsz, c?.hiRatio, c?.hiGrow]
+            let more: [Double?] = [c?.dLine, c?.dHigh, c?.dSma22, c?.dSma66, c?.dPrank, c?.delivPct, c?.dealBuy, c?.dealSell, dn, dsz, c?.hiRatio, c?.lineGrow]
             let fmts = ["%.2f", "%.2f", "%.2f", "%.2f", "%.1f", "%.0f", "%.2f", "%.2f", "%.2f", "%.2f", "%.2f", "%.2f"]
             for (k, v) in more.enumerated() { cells.append(f(v, fmts[k])) }
             var nums: [Double?] = row.numbers
@@ -580,7 +580,7 @@ final class ScreenerViewModel: ObservableObject {
         extra += d2Names
         extra += [serName, dpName, szName, zpName, zdName, nm("HI_CHG"), nm("HI_CHG_DAYS")]
         for n in ["DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
-                  "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "HI_GROW"] { extra.append(nm(n)) }
+                  "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW"] { extra.append(nm(n)) }
         // monthly / weekly versions: M_ / W_ + each column = its value at the end of the last completed month / week
         let mExtra = ["M_", "W_"].flatMap { p in extra.map { e -> String in
             let b = e.hasSuffix(" (NSE)") ? String(e.dropLast(6)) : e
