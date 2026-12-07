@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// Filter → Timer: a stock enters on the first day the Timer formula is true within N trading days after the
 /// Filter formula was true (one entry per Filter signal). Scored with the same columns as Formula counts.
@@ -27,6 +28,8 @@ struct FilterTimerPanel: View {
     @AppStorage("ftimer.within") private var within = 30
     @State private var rows: [(String, FSuccess, LeadMath.Result)] = []
     @State private var newTimer = false
+    @State private var entries: [String: [String]?] = [:]
+    @State private var showList = false
 
     var body: some View {
         let fs = c.formulas(vm)
@@ -50,7 +53,13 @@ struct FilterTimerPanel: View {
                     GridRow { ForEach(["", "Signals", "Avg", "Median", "Up", "Best", "Worst", "Lead d", "Caught", "Lift"], id: \.self) { Text($0).foregroundStyle(.secondary) } }
                     ForEach(rows, id: \.0) { r in
                         GridRow {
-                            Text(r.0).bold(r.0 == "Filter → Timer").frame(width: 110, alignment: .leading)
+                            Group {
+                                if r.0 == "Filter → Timer" {
+                                    Button("Filter → Timer ▸") { showList = true }.buttonStyle(.link).bold()
+                                        .help("The stocks and the days they entered")
+                                } else { Text(r.0) }
+                            }
+                            .frame(width: 120, alignment: .leading)
                             Text("\(r.1.signals)")
                             Text(FSuccessMath.pct(r.1.avg)).foregroundStyle(FSuccessMath.color(r.1.avg))
                             Text(FSuccessMath.pct(r.1.median)).foregroundStyle(FSuccessMath.color(r.1.median))
@@ -70,6 +79,7 @@ struct FilterTimerPanel: View {
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
         .task(id: "\(filterKey)|\(timerKey)|\(within)|\(c.days.count)|\(c.running)|\(horizon)") { evaluate() }
+        .sheet(isPresented: $showList) { FilterTimerList(entries: entries, horizon: horizon).environmentObject(vm) }
     }
 
     private func picker(_ fs: [FFormula], _ sel: Binding<String>) -> some View {
@@ -83,10 +93,59 @@ struct FilterTimerPanel: View {
     private func evaluate() {
         guard !c.running, let f = c.counts[filterKey], let t = c.counts[timerKey] else { rows = []; return }
         let e = FilterTimer.entries(filter: f, timer: t, days: c.days, within: max(1, within))
+        entries = e
         let lm = LeadMath(vm: vm, days: c.days, gain: leadGain, within: max(1, leadWithin))
         func row(_ name: String, _ p: [String: [String]?]) -> (String, FSuccess, LeadMath.Result) {
             (name, FSuccessMath.compute(p, horizon: max(1, horizon), vm: vm), lm.stats(p, lookback: max(0, leadLookback)))
         }
         rows = [row("Filter → Timer", e), row("Filter alone", f), row("Timer alone", t)]
+    }
+}
+
+
+/// Every Filter → Timer entry: stock, day it entered, change since (after `horizon` days, or to the latest close).
+struct FilterTimerList: View {
+    @EnvironmentObject var vm: ScreenerViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
+    let entries: [String: [String]?]
+    let horizon: Int
+
+    private var rows: [(day: String, sym: String, chg: Double?)] {
+        var out: [(String, String, Double?)] = []
+        for (d, v) in entries { for s in v ?? [] { out.append((d, s, change(s, d))) } }
+        return out.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
+    }
+
+    private func change(_ sym: String, _ day: String) -> Double? {
+        guard let p = vm.priceBook.series(for: sym), let i = FSuccessMath.index(p.days, day), p.closes[i] > 0 else { return nil }
+        return p.closes[min(p.closes.count - 1, i + horizon)] / p.closes[i] - 1
+    }
+
+    var body: some View {
+        let rs = rows
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Filter → Timer entries · \(rs.count)").font(.headline)
+                Spacer()
+                Button("Copy") {
+                    let t = rs.map { "\($0.day)\t\($0.sym)\t\($0.chg.map { String(format: "%.1f", $0 * 100) } ?? "")" }.joined(separator: "\n")
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString("Day\tStock\tChange %\n" + t, forType: .string)
+                }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            Text("Change = after \(horizon) trading days, or to the latest close for recent entries · click a stock for its chart")
+                .font(.caption).foregroundStyle(.secondary)
+            List(Array(rs.enumerated()), id: \.offset) { _, r in
+                HStack {
+                    Text(r.day).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+                    Button(r.sym) { vm.openChart(r.sym, queue: rs.map(\.sym), openWindow: openWindow) }.buttonStyle(.link)
+                    Spacer()
+                    Text(FSuccessMath.pct(r.chg)).font(.callout.monospacedDigit()).foregroundStyle(FSuccessMath.color(r.chg))
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 460, height: 520)
     }
 }
