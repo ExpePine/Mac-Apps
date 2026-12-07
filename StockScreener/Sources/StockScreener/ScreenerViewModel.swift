@@ -268,6 +268,10 @@ final class ScreenerViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedHR")
                 if !self.settings.filterColumns.contains("HI_RATIO") { self.settings.filterColumns.append("HI_RATIO") }
             }
+            if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedLH") {
+                UserDefaults.standard.set(true, forKey: "deliv.colsAddedLH")
+                for n in ["DELIV_LINE", "DELIV_HIGH"] where !self.settings.filterColumns.contains(n) { self.settings.filterColumns.append(n) }
+            }
             if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedHC2") {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedHC2")
                 if !self.settings.filterColumns.contains("HI_CHG") { self.settings.filterColumns.append("HI_CHG") }
