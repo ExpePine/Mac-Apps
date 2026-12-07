@@ -422,6 +422,11 @@ struct FormulaDaysView: View {
     @State private var selected: String?
     @State private var cell: (formula: String, day: String)?
     @State private var showCell = false
+    @State private var saveNote = ""
+    @State private var askNote = false
+    @State private var showSaved = false
+    @State private var savedFlash = false
+    @ObservedObject private var snapshots = FCountsSnapshots.shared
 
     var body: some View {
         let fs = c.formulas(vm, includeHidden: showHidden)
@@ -438,6 +443,7 @@ struct FormulaDaysView: View {
                 Button { newFormula = true } label: { Label("New formula", systemImage: "plus") }
                     .popover(isPresented: $newFormula) { FormulaEditor(start: nil) { recount() }.environmentObject(vm) }
                 Button { c.run(vm, lastDays: lastDays) } label: { Label("Recount", systemImage: "arrow.clockwise") }.disabled(c.running)
+                saveButtons(fs)
             }
             HStack(spacing: 10) {
                 Picker("", selection: $mode) { Text("Stocks count").tag(0); Text("Change %").tag(1) }.pickerStyle(.segmented).fixedSize()
@@ -528,6 +534,54 @@ struct FormulaDaysView: View {
     private func tap(_ key: String, _ pts: [(String, Int)], _ label: String) {
         guard let day = pts.map(\.0).last(where: { $0.hasSuffix(label) }) else { return }
         cell = (key, day); showCell = true
+    }
+
+    /// Copy / save the table as it is now (results + the settings behind them), and open the saved copies.
+    @ViewBuilder private func saveButtons(_ fs: [FFormula]) -> some View {
+        Menu {
+            Button("Copy table (results)") { FCountsSnapshots.copy(snapshot(fs).tsv(withDays: false)) }
+            Button("Copy table with daily counts") { FCountsSnapshots.copy(snapshot(fs).tsv()) }
+        } label: { Label("Copy", systemImage: "doc.on.doc") }
+            .fixedSize().disabled(c.running || fs.isEmpty)
+            .help("Tab-separated — paste into Numbers, Excel or Google Sheets")
+        Button { saveNote = ""; askNote = true } label: { Label(savedFlash ? "Saved ✓" : "Save results", systemImage: "tray.and.arrow.down") }
+            .disabled(c.running || fs.isEmpty)
+            .help("Keep a copy of these results with today's date and settings, to look back at later")
+            .popover(isPresented: $askNote) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Save these results").font(.headline)
+                    TextField("Note (optional) — e.g. testing DELSMA 90 vs 99", text: $saveNote).frame(width: 320).textFieldStyle(.roundedBorder)
+                        .onSubmit { saveNow(fs) }
+                    HStack { Spacer(); Button("Cancel") { askNote = false }; Button("Save") { saveNow(fs) }.keyboardShortcut(.defaultAction) }
+                }
+                .padding(12)
+            }
+        Button("Saved (\(snapshots.list.count))") { showSaved = true }
+            .sheet(isPresented: $showSaved) { FCountsSnapshotsView() }
+    }
+
+    private func saveNow(_ fs: [FFormula]) {
+        var snap = snapshot(fs)
+        snap.note = saveNote.trimmingCharacters(in: .whitespaces)
+        snapshots.add(snap)
+        askNote = false
+        savedFlash = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { savedFlash = false }
+    }
+
+    private func snapshot(_ fs: [FFormula]) -> FCountsSnapshot {
+        let rows: [FCountsSnapshot.Row] = sorted(fs).map { f in
+            let st = success[f.key], ld = lead[f.key]
+            var counts: [String: Int] = [:]
+            for (d, v) in c.counts[f.key] ?? [:] { if let v { counts[d] = v.count } }
+            return FCountsSnapshot.Row(formula: f.titled, source: f.source, signals: st?.signals ?? 0, full: st?.full ?? 0,
+                                       avg: st?.avg, median: st?.median, win: st?.win, best: st?.best, worst: st?.worst,
+                                       leadMedian: ld?.median, caught: ld?.caught ?? 0, events: ld?.events ?? 0,
+                                       precision: ld?.precision, lift: ld?.lift, counts: counts)
+        }
+        return FCountsSnapshot(days: c.days, lookBack: lastDays, horizon: horizon, forward: forward,
+                               also: alsoActive ? alsoText + (alsoFilter ? " + the Filter's conditions" : "") : "",
+                               leadGain: leadGain, leadWithin: leadWithin, rows: rows)
     }
 
     private func countChart(_ pts: [(String, Int)], onTap: @escaping (String) -> Void) -> some View {
