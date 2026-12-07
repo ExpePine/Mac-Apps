@@ -26,16 +26,27 @@ enum HistoryStore {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let compressed = try (csv as NSData).compressed(using: .lzfse) as Data
         try compressed.write(to: fileURL(day), options: .atomic)
+        forgetDays()
         prune(keepDays: keepDays)
+        forgetDays()
     }
 
     /// Stored days, oldest first.
+    /// The stored days. Listing the folder is slow when asked for every row of a table, so the list is reused
+    /// for a few seconds (saving a day clears it).
     static func days() -> [String] {
+        daysLock.lock(); defer { daysLock.unlock() }
+        if let c = daysMemo, Date().timeIntervalSince(c.at) < 5 { return c.days }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.filter { $0.hasSuffix(".csv.lzfse") }
+        let d = names.filter { $0.hasSuffix(".csv.lzfse") }
             .map { String($0.dropLast(".csv.lzfse".count)) }
             .sorted()
+        daysMemo = (Date(), d)
+        return d
     }
+    private static var daysMemo: (at: Date, days: [String])?
+    private static let daysLock = NSLock()
+    static func forgetDays() { daysLock.lock(); daysMemo = nil; daysLock.unlock() }
 
     static func load(_ day: String) -> Data? {
         guard let data = try? Data(contentsOf: fileURL(day)) else { return nil }

@@ -185,12 +185,14 @@ extension ScreenerViewModel {
         // only the stocks in this table (a one-row table — the trace-back — then costs one stock, not all of them)
         let cols: [String: DeliveryColumns] = {
             if !needCols { return [:] }
-            if t.rows.count > 50 { return DeliveryColumns.all(dc.book, asOf: day) }
+            // the costly STEEP_Z / Z_PRANK / DEAL_PRANK only when one of them is wanted
+            let extras = idx.contains { ["STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"].contains($0.n) }
+            if t.rows.count > 50 { return DeliveryColumns.all(dc.book, asOf: day, extras: extras) }
             var o: [String: DeliveryColumns] = [:]
             let d = dc.book.days.last(where: { $0 <= day }) ?? dc.book.days.last ?? ""
             for r in t.rows {
                 let sym = r.text(label).trimmingCharacters(in: .whitespaces).uppercased()
-                if let s = dc.book.series[sym] { o[sym] = DeliveryColumns.of(s, latestDay: d) }
+                if let s = dc.book.series[sym] { o[sym] = DeliveryColumns.of(s, latestDay: d, extras: extras) }
             }
             return o
         }()

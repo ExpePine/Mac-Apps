@@ -740,9 +740,13 @@ final class ScreenerViewModel: ObservableObject {
 
     /// Cell colours, with the previous stored day for rules ticked "only when it just became true".
     func makePainter(_ t: SheetTable, rules: [CellRule]? = nil) -> CellPainter {
-        CellPainter(rules ?? settings.cellRules, table: t, previous: { [weak self] row in
-            guard let self, self.timelineIndex == nil, let label = self.labelIndex, let prev = self.previousDayRows() else { return nil }
-            return prev.rows[row.text(label).trimmingCharacters(in: .whitespaces).uppercased()]
+        // the previous day's rows are looked up once (not once per row)
+        var prevRows: [String: SheetRow]?? = nil
+        return CellPainter(rules ?? settings.cellRules, table: t, previous: { [weak self] row in
+            guard let self, self.timelineIndex == nil, let label = self.labelIndex else { return nil }
+            if prevRows == nil { prevRows = .some(Profiler.shared.measure("Weights · previous day") { self.previousDayRows()?.rows }) }
+            guard let m = prevRows ?? nil else { return nil }
+            return m[row.text(label).trimmingCharacters(in: .whitespaces).uppercased()]
         })
     }
 

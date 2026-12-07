@@ -616,7 +616,7 @@ struct DeliveryColumns {
     /// Values on the NSE day `latestDay` (normally the Filter's data day) — Pine rules: ta.highest(DELIV_QTY*close, 300)
     /// (na until 300 bars), ta.sma(DELIV_QTY, 100) (na until 100 bars), ta.percentrank(DELIV_QTY, 300).
     /// If the stock has no NSE row on that day, everything is unknown (nil).
-    static func of(_ s: DeliverySeries, latestDay: String) -> DeliveryColumns {
+    static func of(_ s: DeliverySeries, latestDay: String, extras: Bool = true) -> DeliveryColumns {
         guard let i = index(of: latestDay, in: s.days) else {
             return DeliveryColumns(dlvr: nil, safety: nil, pctRank: nil, day: latestDay)
         }
@@ -644,8 +644,8 @@ struct DeliveryColumns {
                                delSmaC: delSmaC(s, at: i),
                                del2: d2.del2.last ?? nil,
                                del2c: d2.del2c.last ?? nil,
-                               hiChgDays: Del2.hiChangeSeries(s, upTo: i).days.last ?? nil,
-                               hiChg: Del2.hiChange(s, upTo: i),
+                               hiChgDays: nil,
+                               hiChg: nil,
                                delsmaDays: DelsmaDaysDef.current.days(m, at: i, smaLength: hiSma), day: latestDay)
         c.dLine = i < cl.line.count ? cl.line[i] / 1e7 : nil
         c.dHigh = hiNow.map { $0 / 1e7 }
@@ -654,6 +654,17 @@ struct DeliveryColumns {
         c.dPrank = percentRank(cl.line, length: length, at: i)
         c.delivPct = i < s.per.count ? s.per[i] : nil
         c.dealBuy = dv?.0 ?? 0; c.dealSell = dv?.1 ?? 0
+        // HI_CHG / HI_CHG_DAYS from the same highest (no second pass over the series)
+        let minPct = Del2.hiChgMin
+        var lastBig: Int? = nil
+        for j in stride(from: hiArr.count - 1, through: 1, by: -1) {
+            guard let now = hiArr[j], let before = hiArr[j - 1], before > 0, now > before else { continue }
+            let pct = (now / before - 1) * 100
+            if c.hiChg == nil { c.hiChg = pct }
+            if pct > minPct { lastBig = j; break }
+        }
+        c.hiChgDays = lastBig.map { hiArr.count - 1 - $0 }
+        guard extras else { c.seriesCode = i < s.seriesCode.count ? s.seriesCode[i] : ""; return c }
         let zr = Steep.zAndPRank(s, at: i)
         c.steepZ = zr.z.map { ($0 * 100).rounded() / 100 }; c.zPRank = zr.pr; c.zDays = zr.days
         if let sizes = Del2.dealValue[s.symbol.uppercased()], !sizes.isEmpty {
@@ -769,13 +780,27 @@ struct DeliveryColumns {
     }
 
     /// Every stock's values on the stored NSE day closest to (not after) `asOf`.
-    static func all(_ b: DeliveryBook, asOf: String? = nil) -> [String: DeliveryColumns] {
-        Profiler.shared.measure("Delivery columns · all stocks") { allUntimed(b, asOf: asOf) }
+    /// `extras`: also STEEP_Z / Z_PRANK / DEAL_PRANK (the costly ones) — skipped when no formula needs them.
+    static func all(_ b: DeliveryBook, asOf: String? = nil, extras: Bool = true) -> [String: DeliveryColumns] {
+        Profiler.shared.measure(extras ? "Delivery columns · all stocks" : "Delivery columns · all stocks (light)") {
+            allUntimed(b, asOf: asOf, extras: extras)
+        }
     }
-    private static func allUntimed(_ b: DeliveryBook, asOf: String?) -> [String: DeliveryColumns] {
+    private static func allUntimed(_ b: DeliveryBook, asOf: String?, extras: Bool) -> [String: DeliveryColumns] {
         let day = asOf.flatMap { a in b.days.last(where: { $0 <= a }) } ?? b.days.last ?? ""
+        // every stock on its own core (each stock's columns only read its own series)
+        let items = Array(b.series)
+        var res = [DeliveryColumns?](repeating: nil, count: items.count)
+        let lock = NSLock()
+        let chunk = 64
+        DispatchQueue.concurrentPerform(iterations: (items.count + chunk - 1) / chunk) { k in
+            var part: [(Int, DeliveryColumns)] = []
+            for j in (k * chunk)..<min(items.count, (k + 1) * chunk) { part.append((j, of(items[j].value, latestDay: day, extras: extras))) }
+            lock.lock(); for (j, c) in part { res[j] = c }; lock.unlock()
+        }
         var out: [String: DeliveryColumns] = [:]
-        for (sym, s) in b.series { out[sym] = of(s, latestDay: day) }
+        out.reserveCapacity(items.count)
+        for (j, it) in items.enumerated() { if let c = res[j] { out[it.key] = c } }
         return out
     }
 }
