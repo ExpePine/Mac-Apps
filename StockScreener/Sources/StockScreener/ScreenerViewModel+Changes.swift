@@ -40,7 +40,7 @@ extension ScreenerViewModel {
     static let deliveryColumnNames = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3",
                                       "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "NSE_SERIES", "DEAL_PRANK", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "HI_CHG", "HI_CHG_DAYS",
                                       "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
-                                      "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO"]
+                                      "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "HI_GROW"]
     static func isDeliveryColumn(_ h: String) -> Bool {
         var base = h.hasSuffix(" (NSE)") ? String(h.dropLast(6)) : h
         if base.hasPrefix("M_") || base.hasPrefix("W_") { base = String(base.dropFirst(2)) }   // monthly / weekly versions (M_DELSMA, W_DELSMA …)
@@ -180,7 +180,7 @@ extension ScreenerViewModel {
         // the per-stock delivery columns (the costly part) only when one of them is wanted
         let basic: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3", "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "HI_CHG", "HI_CHG_DAYS",
                      "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
-                     "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO"]
+                     "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "HI_GROW"]
         let needCols = idx.contains { basic.contains($0.n) }
         // only the stocks in this table (a one-row table — the trace-back — then costs one stock, not all of them)
         let cols: [String: DeliveryColumns] = {
@@ -262,6 +262,7 @@ extension ScreenerViewModel {
                 case "DEAL_NET": v = c.map { ($0.dealBuy ?? 0) - ($0.dealSell ?? 0) }; f = "%.2f"
                 case "DEALSIZE": v = c.map { ($0.dealBuy ?? 0) + ($0.dealSell ?? 0) }; f = "%.2f"
                 case "HI_RATIO": v = c?.hiRatio; f = "%.2f"
+                case "HI_GROW": v = c?.hiGrow; f = "%.2f"
                 default:                                   // C/DL2C on that day
                     let close = Self.close(of: sym, on: day, prices: priceBook.series(for: sym), nse: dc.book.series[sym])
                     v = (close != nil && (c?.del2c ?? 0) > 0) ? close! / c!.del2c! : nil; f = "%.3f"

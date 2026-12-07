@@ -67,7 +67,7 @@ struct FFormula: Identifiable, Hashable {
     static var definitionSignature: String {
         let u = UserDefaults.standard
         let keys = ["deliv.metric", DeliveryChartBasis.key, "deliv.length", "deliv.full", "deliv.onlyRises",
-                    "deliv.addDeals", "hichg.min", "del2.len", "deliv.jumpMode"]
+                    "deliv.addDeals", "hichg.min", "del2.len", "deliv.jumpMode", "hi.growN"]
         return "v3|" + keys.map { "\(u.object(forKey: $0) ?? "-")" }.joined(separator: "|")
     }
 

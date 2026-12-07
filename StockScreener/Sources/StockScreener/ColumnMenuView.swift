@@ -51,6 +51,7 @@ struct ColumnMenuView: View {
 
             DaysSinceEditor(column: name)
             if name.contains("HI_CHG") { HiChgSetting() }
+            if name.contains("HI_GROW") { HiGrowSetting() }
 
             if ["REV_YOY", "PAT_YOY", "REV_QOQ", "PAT_QOQ", "EARNINGS"].contains(where: { name.hasPrefix($0) }) {
                 GrowthDaysPicker(compact: true)
@@ -222,5 +223,22 @@ struct HiChgSetting: View {
         .font(.caption)
         .onChange(of: minPct) { _ in DeliveryCenter.shared.refreshColumns() }
         .help("HI_CHG = % the delivery chart's blue 'highest' rose at its last step up (follows the chart's Delivery metric and Length). Also in the chart legend and H+ markers.")
+    }
+}
+
+
+/// HI_GROW = highest ÷ highest N trading days ago — choose N.
+struct HiGrowSetting: View {
+    @AppStorage("hi.growN") private var n = 10
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("HI_GROW = highest ÷ highest")
+            Picker("", selection: $n) { ForEach([5, 10, 20, 30, 44, 66, 100], id: \.self) { Text("\($0) days ago").tag($0) } }
+                .labelsHidden().fixedSize()
+        }
+        .font(.caption)
+        .onChange(of: n) { _ in DeliveryCenter.shared.refreshColumns() }
+        .help("1.00 = the blue highest is where it was N days ago · 1.50 = it is 50% higher")
     }
 }
