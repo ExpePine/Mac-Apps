@@ -596,6 +596,8 @@ struct DeliveryColumns {
     var delivPct: Double? = nil  // DELIV_PCT   (deliv %)
     var dealBuy: Double? = nil   // DEAL_BUY ₹ Cr that day
     var dealSell: Double? = nil  // DEAL_SELL ₹ Cr that day
+    /// HI_RATIO = blue highest ÷ orange line (e.g. smooth QTY): 1.00 = the line is at its highest, 2.00 = half of it
+    var hiRatio: Double? { guard let h = dHigh, let l = dLine, l > 0 else { return nil }; return h / l }
     var steepZ: Double? = nil    // STEEP_Z
     var zPRank: Double? = nil    // Z_PRANK
     var zDays: Int? = nil        // Z_PRANK_DAYS
