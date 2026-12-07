@@ -480,6 +480,7 @@ struct FormulaDaysView: View {
                 Text("No formulas yet — write a note in F (count=5 + DELSMA>70 …), make an F alert, or save an F combination.").foregroundStyle(.secondary)
                 Spacer()
             } else {
+                FilterTimerPanel(horizon: max(1, horizon), leadGain: leadGain, leadWithin: leadWithin, leadLookback: leadLookback)
                 if let s = selected ?? fs.first?.key { chart(s, name: fs.first { $0.key == s }?.titled ?? "") }
                 grid(sorted(fs))
             }
