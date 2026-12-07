@@ -422,6 +422,7 @@ struct FormulaDaysView: View {
     @State private var selected: String?
     @State private var cell: (formula: String, day: String)?
     @State private var showCell = false
+    @State private var leadMath: LeadMath?
     @State private var saveNote = ""
     @State private var askNote = false
     @State private var showSaved = false
@@ -480,7 +481,7 @@ struct FormulaDaysView: View {
                 Text("No formulas yet — write a note in F (count=5 + DELSMA>70 …), make an F alert, or save an F combination.").foregroundStyle(.secondary)
                 Spacer()
             } else {
-                FilterTimerPanel(horizon: max(1, horizon), leadGain: leadGain, leadWithin: leadWithin, leadLookback: leadLookback)
+                FilterTimerPanel(horizon: max(1, horizon), leadLookback: leadLookback, success: success, lead: lead, lm: leadMath)
                 if let s = selected ?? fs.first?.key { chart(s, name: fs.first { $0.key == s }?.titled ?? "") }
                 grid(sorted(fs))
             }
@@ -509,6 +510,7 @@ struct FormulaDaysView: View {
             success = out
             // lead time before ≥ leadGain% moves (same settings as the Lead-time matrix)
             let lm = LeadMath(vm: vm, days: c.days, gain: leadGain, within: max(1, leadWithin))
+            leadMath = lm
             var l: [String: LeadMath.Result] = [:]
             for f in c.formulas(vm) { l[f.key] = lm.stats(c.counts[f.key] ?? [:], lookback: max(0, leadLookback)); await Task.yield() }
             lead = l

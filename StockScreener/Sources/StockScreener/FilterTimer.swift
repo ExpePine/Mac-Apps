@@ -22,7 +22,11 @@ enum FilterTimer {
 struct FilterTimerPanel: View {
     @EnvironmentObject var vm: ScreenerViewModel
     @ObservedObject private var c = FormulaDaysCenter.shared
-    let horizon: Int, leadGain: Double, leadWithin: Int, leadLookback: Int
+    let horizon: Int, leadLookback: Int
+    // worked out once by Formula counts — reused here (building LeadMath scans every stock's prices)
+    let success: [String: FSuccess]
+    let lead: [String: LeadMath.Result]
+    let lm: LeadMath?
     @AppStorage("ftimer.filter") private var filterKey = ""
     @AppStorage("ftimer.timer") private var timerKey = ""
     @AppStorage("ftimer.within") private var within = 30
@@ -41,7 +45,7 @@ struct FilterTimerPanel: View {
                 picker(fs, $timerKey)
                 Button { newTimer = true } label: { Image(systemName: "plus") }
                     .help("Write a new formula to use as the Timer")
-                    .popover(isPresented: $newTimer) { FormulaEditor(start: nil) { c.run(vm, lastDays: max(1, UserDefaults.standard.integer(forKey: "fdays.last"))) }.environmentObject(vm) }
+                    .popover(isPresented: $newTimer) { FormulaEditor(start: nil) { c.run(vm, lastDays: max(1, UserDefaults.standard.object(forKey: "fdays.last") as? Int ?? 60)) }.environmentObject(vm) }
                 Text("within")
                 TextField("", value: $within, format: .number).frame(width: 40).textFieldStyle(.roundedBorder)
                 Stepper("", value: $within, in: 1...250).labelsHidden()
@@ -78,7 +82,7 @@ struct FilterTimerPanel: View {
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
-        .task(id: "\(filterKey)|\(timerKey)|\(within)|\(c.days.count)|\(c.running)|\(horizon)") { evaluate() }
+        .task(id: "\(filterKey)|\(timerKey)|\(within)|\(c.days.count)|\(c.running)|\(horizon)|\(lm != nil)|\(success.count)") { await evaluate() }
         .sheet(isPresented: $showList) { FilterTimerList(entries: entries, horizon: horizon).environmentObject(vm) }
     }
 
@@ -90,15 +94,15 @@ struct FilterTimerPanel: View {
         .labelsHidden().frame(maxWidth: 260)
     }
 
-    private func evaluate() {
-        guard !c.running, let f = c.counts[filterKey], let t = c.counts[timerKey] else { rows = []; return }
+    private func evaluate() async {
+        guard !c.running, let lm, let f = c.counts[filterKey], let t = c.counts[timerKey] else { rows = []; return }
+        await Task.yield()
         let e = FilterTimer.entries(filter: f, timer: t, days: c.days, within: max(1, within))
         entries = e
-        let lm = LeadMath(vm: vm, days: c.days, gain: leadGain, within: max(1, leadWithin))
-        func row(_ name: String, _ p: [String: [String]?]) -> (String, FSuccess, LeadMath.Result) {
-            (name, FSuccessMath.compute(p, horizon: max(1, horizon), vm: vm), lm.stats(p, lookback: max(0, leadLookback)))
-        }
-        rows = [row("Filter → Timer", e), row("Filter alone", f), row("Timer alone", t)]
+        let ft = ("Filter → Timer", FSuccessMath.compute(e, horizon: max(1, horizon), vm: vm), lm.stats(e, lookback: max(0, leadLookback)))
+        rows = [ft,
+                ("Filter alone", success[filterKey] ?? FSuccess(), lead[filterKey] ?? LeadMath.Result()),
+                ("Timer alone", success[timerKey] ?? FSuccess(), lead[timerKey] ?? LeadMath.Result())]
     }
 }
 
