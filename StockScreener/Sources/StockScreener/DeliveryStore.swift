@@ -596,6 +596,8 @@ struct DeliveryColumns {
     var delivPct: Double? = nil  // DELIV_PCT   (deliv %)
     var dealBuy: Double? = nil   // DEAL_BUY ₹ Cr that day
     var dealSell: Double? = nil  // DEAL_SELL ₹ Cr that day
+    var lineGrows: [Int: Double] = [:]   // LINE_GROW_5 … LINE_GROW_100 (fixed look-backs, for formulas)
+    static let lineGrowNs = [5, 10, 20, 30, 44, 66, 100]
     var lineGrow: Double? = nil  // LINE_GROW = smooth line ÷ smooth line[N] (N = setting: 10, 20, 30 … trading days)
     /// HI_RATIO = blue highest ÷ orange line (e.g. smooth QTY): 1.00 = the line is at its highest, 2.00 = half of it
     var hiRatio: Double? { guard let h = dHigh, let l = dLine, l > 0 else { return nil }; return h / l }
@@ -650,6 +652,7 @@ struct DeliveryColumns {
         c.dLine = i < cl.line.count ? cl.line[i] / 1e7 : nil
         c.dHigh = hiNow.map { $0 / 1e7 }
         if i >= gN, i < cl.line.count, cl.line[i - gN] > 0 { c.lineGrow = cl.line[i] / cl.line[i - gN] }
+        for n in DeliveryColumns.lineGrowNs where i >= n && i < cl.line.count && cl.line[i - n] > 0 { c.lineGrows[n] = cl.line[i] / cl.line[i - n] }
         c.dSma22 = smaAt(22); c.dSma66 = smaAt(66)
         c.dPrank = percentRank(cl.line, length: length, at: i)
         c.delivPct = i < s.per.count ? s.per[i] : nil
@@ -799,6 +802,7 @@ struct DeliveryColumns {
         case "DEALSIZE": return (dealBuy ?? 0) + (dealSell ?? 0)
         case "HI_RATIO": return hiRatio
         case "LINE_GROW": return lineGrow
+        case let x where x.hasPrefix("LINE_GROW_"): return Int(x.dropFirst(10)).flatMap { lineGrows[$0] }
         case "STEEP_Z": return steepZ
         case "Z_PRANK": return zPRank
         case "Z_PRANK_DAYS": return zDays.map(Double.init)
@@ -809,7 +813,7 @@ struct DeliveryColumns {
     static let plainNames: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "HI/T3", "DAYS_DELSMA",
         "DELSMAC", "DEL2", "DEL2C", "HI_CHG", "HI_CHG_DAYS", "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66",
         "DELIV_PRANK", "DELIV_PCT", "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW",
-        "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"]
+        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"]
 
     static func percentRank(_ x: [Double], length: Int, at i: Int? = nil) -> Double? {
         let i = i ?? x.count - 1
