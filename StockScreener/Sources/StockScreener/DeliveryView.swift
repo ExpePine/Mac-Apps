@@ -468,6 +468,8 @@ struct DeliveryMiniChart: View {
     @AppStorage("deliv.showW") private var showW = false
     @AppStorage("hichg.min") private var hiChgMin = 20.0
     @AppStorage("line.growN") private var lineGrowN = 10
+    @AppStorage("line.growN2") private var lineGrowN2 = 0
+    @AppStorage("line.growN3") private var lineGrowN3 = 0
     let symbol: String
     @ObservedObject var lw: LWChartHolder
     var syncNote: String? = nil
@@ -704,6 +706,8 @@ struct DeliveryMiniChart: View {
         .onChange(of: showW) { _ in push() }
         .onChange(of: hiChgMin) { _ in push() }
         .onChange(of: lineGrowN) { _ in push() }
+        .onChange(of: lineGrowN2) { _ in push() }
+        .onChange(of: lineGrowN3) { _ in push() }
         .onChange(of: range) { _ in push() }
         .onChange(of: metricRaw) { _ in push() }
         .onChange(of: basis) { _ in push(); DeliveryCenter.shared.refreshColumns() }

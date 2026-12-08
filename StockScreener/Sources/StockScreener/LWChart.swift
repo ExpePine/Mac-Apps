@@ -303,9 +303,15 @@ struct LWChartData: Encodable {
             let showM = UserDefaults.standard.object(forKey: "deliv.showM") as? Bool ?? true
             let showW = UserDefaults.standard.bool(forKey: "deliv.showW")
             if showM || showW { addMonthEnd(&d, s, dsmac: ds, month: showM, week: showW) }
-            let gl = Del2.chartLine(s).line, gN = Del2.lineGrowN
-            for i in gl.indices where i >= gN && i < s.days.count && gl[i - gN] > 0 {
-                d.lineGrow[s.days[i]] = String(format: "LINE_GROW %.2f (%dd)", gl[i] / gl[i - gN], gN)
+            // up to 3 look-backs at once: "LINE_GROW 10d 1.35 · 20d 1.60 · 30d 2.10"
+            let gl = Del2.chartLine(s).line
+            let ns = Del2.lineGrowLegendNs
+            for i in gl.indices where i < s.days.count {
+                let parts = ns.compactMap { n -> String? in
+                    guard i >= n, gl[i - n] > 0 else { return nil }
+                    return String(format: "%dd %.2f", n, gl[i] / gl[i - n])
+                }
+                if !parts.isEmpty { d.lineGrow[s.days[i]] = "LINE_GROW " + parts.joined(separator: " · ") }
             }
             let hc = Del2.hiChangeSeries(s)
             let minPct = Del2.hiChgMin

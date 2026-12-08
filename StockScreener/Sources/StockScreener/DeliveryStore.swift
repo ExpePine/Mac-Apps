@@ -1164,6 +1164,12 @@ enum Del2 {
 
     /// LINE_GROW's N: compare the orange line (smooth QTY …) with its value this many trading days earlier.
     static var lineGrowN: Int { max(1, UserDefaults.standard.object(forKey: "line.growN") as? Int ?? 10) }
+    /// The legend's LINE_GROW look-backs: the column's N plus up to two more (0 = off).
+    static var lineGrowLegendNs: [Int] {
+        var out = [lineGrowN]
+        for k in ["line.growN2", "line.growN3"] { let n = UserDefaults.standard.integer(forKey: k); if n > 0, !out.contains(n) { out.append(n) } }
+        return out
+    }
 
     /// HI_CHG_DAYS threshold: days since HI_CHG last stepped up by more than this many % (setting, default 20).
     static var hiChgMin: Double { UserDefaults.standard.object(forKey: "hichg.min") as? Double ?? 20 }

@@ -230,12 +230,22 @@ struct HiChgSetting: View {
 /// LINE_GROW = smooth line ÷ smooth line N trading days ago — choose N.
 struct LineGrowSetting: View {
     @AppStorage("line.growN") private var n = 10
+    @AppStorage("line.growN2") private var n2 = 0
+    @AppStorage("line.growN3") private var n3 = 0
+    private let choices = [5, 10, 20, 30, 44, 66, 100]
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text("LINE_GROW = smooth QTY ÷ smooth QTY")
-            Picker("", selection: $n) { ForEach([5, 10, 20, 30, 44, 66, 100], id: \.self) { Text("\($0) days ago").tag($0) } }
-                .labelsHidden().fixedSize()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text("LINE_GROW = smooth QTY ÷ smooth QTY")
+                Picker("", selection: $n) { ForEach(choices, id: \.self) { Text("\($0) days ago").tag($0) } }
+                    .labelsHidden().fixedSize()
+            }
+            HStack(spacing: 6) {
+                Text("Also in the chart legend:")
+                Picker("", selection: $n2) { Text("—").tag(0); ForEach(choices, id: \.self) { Text("\($0)d").tag($0) } }.labelsHidden().fixedSize()
+                Picker("", selection: $n3) { Text("—").tag(0); ForEach(choices, id: \.self) { Text("\($0)d").tag($0) } }.labelsHidden().fixedSize()
+            }
         }
         .font(.caption)
         .onChange(of: n) { _ in DeliveryCenter.shared.refreshColumns() }
