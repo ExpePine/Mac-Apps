@@ -155,6 +155,7 @@ struct LWChartData: Encodable {
     var mDelsma: [Point] = []         // M_DELSMA step line (dashed, on the %rank scale)
     var wDelsma: [Point] = []         // W_DELSMA step line
     var hiChg: [String: String] = [:]  // day → "HI_CHG 55.0% · 12d > 20%" (legend)
+    var lineGrow: [String: String] = [:] // day → "LINE_GROW 1.35 (10d)" (legend)
     var dayLegend = ""                // monthly chart: today's daily values
     var delsmaToday: Double? = nil
     var dealBuy: [Point] = []         // bulk + block deal buys per day, ₹ Cr (green bars, top strip)
@@ -302,6 +303,10 @@ struct LWChartData: Encodable {
             let showM = UserDefaults.standard.object(forKey: "deliv.showM") as? Bool ?? true
             let showW = UserDefaults.standard.bool(forKey: "deliv.showW")
             if showM || showW { addMonthEnd(&d, s, dsmac: ds, month: showM, week: showW) }
+            let gl = Del2.chartLine(s).line, gN = Del2.lineGrowN
+            for i in gl.indices where i >= gN && i < s.days.count && gl[i - gN] > 0 {
+                d.lineGrow[s.days[i]] = String(format: "LINE_GROW %.2f (%dd)", gl[i] / gl[i - gN], gN)
+            }
             let hc = Del2.hiChangeSeries(s)
             let minPct = Del2.hiChgMin
             for i in s.days.indices where i < hc.chg.count {
@@ -758,6 +763,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
       if(pc&&pc.value!=null) P.deliv=sp('deliv','#8BC34A','deliv '+pc.value.toFixed(0)+'%');
       var mk=tk||((last.dsmac&&last.dsmac.length)?last.dsmac[last.dsmac.length-1].time:null);
       if(last.hiChg&&mk&&last.hiChg[mk]) P.hichg=sp('hichg','#FFD54F',last.hiChg[mk]);
+      if(last.lineGrow&&mk&&last.lineGrow[mk]) P.linegrow=sp('linegrow','#FFAB40',last.lineGrow[mk]);
       if(last.mLegend&&mk&&last.mLegend[mk]){ var ml=last.mLegend[mk]; Object.keys(ml).forEach(function(k){ P[k]=sp(k,(k.indexOf('w:')===0?'#CE93D8':'#FFB74D'),ml[k]); }); }
       if(last.dayLegend) P.dayvals=sp('dayvals','#80CBC4',last.dayLegend);
       if(d2v&&d2v.value!=null) P.del2c=sp('del2c',(S.d2c||'#FFC400'),'DEL2C '+d2v.value.toFixed(2)+(c&&c.close?' · C/DL2C '+(c.close/d2v.value).toFixed(3):''));
@@ -772,7 +778,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
       });
       var PV=['DELSMA','DELSMAC','Z','Z_PRANK','DEAL_PRANK'], MW=PV.map(function(x){return 'm:'+x;}).concat(PV.map(function(x){return 'w:'+x;}));
       var order=[]; ((S.legendOrder&&S.legendOrder.length)?S.legendOrder:[]).forEach(function(k){ if(k==='mvals') MW.forEach(function(x){ if(order.indexOf(x)<0) order.push(x); }); else if(order.indexOf(k)<0) order.push(k); });
-      ['metric','highest','sma22','sma66','percentrank','delsmac','series','dealprank','z'].concat(MW).concat(['hichg','dayvals','dealsize','deals','filled','deliv','del2c','hit3','t3']).forEach(function(k){ if(order.indexOf(k)<0) order.push(k); });
+      ['metric','highest','sma22','sma66','percentrank','delsmac','series','dealprank','z'].concat(MW).concat(['hichg','linegrow','dayvals','dealsize','deals','filled','deliv','del2c','hit3','t3']).forEach(function(k){ if(order.indexOf(k)<0) order.push(k); });
       Object.keys(P).forEach(function(k){ if(k.indexOf('pine:')===0 && order.indexOf(k)<0) order.push(k); });
       var hidden={}; (S.legendHidden||[]).forEach(function(k){ hidden[k]=1; });
       var lines=S.legendLines||1, shown=order.filter(function(k){ return P[k] && !hidden[k]; }).map(function(k){ return P[k]; });
@@ -1169,6 +1175,7 @@ struct ChartStyle: Codable, Equatable {
         ("w:DELSMA", "W_DELSMA (last week-end)", "#CE93D8"), ("w:DELSMAC", "W_DELSMAC", "#CE93D8"), ("w:Z", "W_Z", "#CE93D8"),
         ("w:Z_PRANK", "W_Z_PRANK", "#CE93D8"), ("w:DEAL_PRANK", "W_DEAL_PRANK", "#CE93D8"),
         ("hichg", "HI_CHG % + days since a step up above the HI_CHG_DAYS setting", "#FFD54F"),
+        ("linegrow", "LINE_GROW: smooth line ÷ smooth line N days ago (N in the LINE_GROW column's ▼)", "#FFAB40"),
         ("dayvals", "today's daily values (monthly chart)", "#80CBC4"),
         ("metric", "Delivery (smooth QTY)", "#FF9800"), ("highest", "highest", "#2962FF"), ("sma22", "sma22", "#00BCD4"),
         ("sma66", "sma66", "#E91E63"), ("percentrank", "percentrank", "#90CAF9"), ("delsmac", "DELSMAC", "#00E676"),
@@ -1430,7 +1437,7 @@ extension LWChartData {
         if let k = steepZPR.keys.max(), let z = steepZPR[k] { parts.append(String(format: "Z_PRANK %.1f", z)) }
         if let v = dprank.last?.value { parts.append(String(format: "DEAL_PRANK %.1f", v)) }
         if let day = dsmac.last?.time, !parts.isEmpty { d.dayLegend = "Day \(day): " + parts.joined(separator: " · ") }
-        d.mLegend = lastDict(mLegend); d.mDelsma = lastOf(mDelsma); d.wDelsma = lastOf(wDelsma); d.hiChg = lastDict(hiChg)
+        d.mLegend = lastDict(mLegend); d.mDelsma = lastOf(mDelsma); d.wDelsma = lastOf(wDelsma); d.hiChg = lastDict(hiChg); d.lineGrow = lastDict(lineGrow)
         d.period = "D"
         return d
     }
