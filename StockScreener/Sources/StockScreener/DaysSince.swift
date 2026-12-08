@@ -45,6 +45,16 @@ struct DaysSinceRule: Codable, Equatable {
     private var task: Task<Void, Never>?
     private var lastKey = ""
 
+    private static var savedURL: URL { AppFolders.base.appendingPathComponent("days_since.json") }
+    private struct Saved: Codable { var key: String; var result: [String: [String: Int]] }
+    private static func loadSaved(_ key: String) -> [String: [String: Int]]? {
+        guard let d = try? Data(contentsOf: savedURL), let s = try? JSONDecoder().decode(Saved.self, from: d), s.key == key else { return nil }
+        return s.result
+    }
+    private static func save(_ key: String, _ r: [String: [String: Int]]) {
+        if let d = try? JSONEncoder().encode(Saved(key: key, result: r)) { try? d.write(to: savedURL, options: .atomic) }
+    }
+
     private static func load() -> [String: DaysSinceRule] {
         (UserDefaults.standard.data(forKey: "dsince.rules")).flatMap { try? JSONDecoder().decode([String: DaysSinceRule].self, from: $0) } ?? [:]
     }
@@ -65,6 +75,8 @@ struct DaysSinceRule: Codable, Equatable {
             + "|\(vm.table.rows.count)|\(DeliveryCenter.shared.book.days.count)"
         guard force || key != lastKey else { return }
         lastKey = key
+        // already counted today with the same rules: reuse it (the count can take a minute)
+        if !force, let saved = Self.loadSaved(key) { result = saved; version &+= 1; return }
         task?.cancel()
         let rs = activeRules
         let current = vm.table
@@ -74,12 +86,53 @@ struct DaysSinceRule: Codable, Equatable {
             for (col, rule) in rs {
                 if Task.isCancelled { break }
                 guard let ci = current.index(of: col) else { continue }
-                out[col] = await walk(vm, col: col, ci: ci, rule: rule, current: current, label: label, liveKey: liveKey)
+                out[col] = DeliveryColumns.plainNames.contains(col)
+                    ? await walkPlain(col: col, rule: rule, current: current, label: label, ci: ci)
+                    : await walk(vm, col: col, ci: ci, rule: rule, current: current, label: label, liveKey: liveKey)
                 result[col] = out[col]; version &+= 1
             }
-            if !Task.isCancelled { result = out; version &+= 1 }
+            if !Task.isCancelled { result = out; version &+= 1; Self.save(key, out) }
             running = false; progress = ""
         }
+    }
+
+    /// Plain delivery columns: worked out in the background, one stock at a time, only for stocks whose answer
+    /// isn't settled yet — the app stays responsive (the old way rebuilt every stock's columns per day on the
+    /// main thread: ~10 minutes of 5-second freezes).
+    private func walkPlain(col: String, rule: DaysSinceRule, current: SheetTable, label: Int, ci: Int) async -> [String: Int] {
+        var now: [String: Bool] = [:]
+        for r in current.rows {
+            let sym = r.text(label).trimmingCharacters(in: .whitespaces).uppercased()
+            if !sym.isEmpty { now[sym] = r.number(ci).map(rule.holds) ?? false }
+        }
+        let book = DeliveryCenter.shared.book
+        let look = Self.lookBack
+        let extras = col.hasPrefix("Z_") || col == "STEEP_Z" || col == "DEAL_PRANK"
+        return await Task.detached(priority: .utility) { () -> [String: Int] in
+            var out: [String: Int] = [:]
+            let items = Array(now)
+            let lock = NSLock()
+            // stocks spread over the cores (each only reads its own series)
+            DispatchQueue.concurrentPerform(iterations: (items.count + 31) / 32) { chunk in
+              for (sym, trueNow) in items[(chunk * 32)..<min(items.count, chunk * 32 + 32)] {
+                guard let s = book.series[sym], !s.days.isEmpty else { continue }
+                let last = s.days.count - 1
+                var lastTrue = trueNow ? 0 : -1, falseRun = 0
+                // today = the live table; then back through the NSE days before it
+                for k in 1...min(look, last + 1) {
+                    let i = last - k + 1
+                    guard i >= 0 else { break }
+                    let ok = DeliveryColumns.of(s, latestDay: s.days[i], extras: extras).value(col).map(rule.holds) ?? false
+                    if trueNow {
+                        if ok { lastTrue = k; falseRun = 0 } else { falseRun += 1; if falseRun > rule.gap { break } }
+                    } else if ok { lastTrue = k; break }
+                }
+                let v: Int? = trueNow ? lastTrue : (lastTrue > 0 ? -lastTrue : nil)
+                if let v { lock.lock(); out[sym] = v; lock.unlock() }
+              }
+            }
+            return out
+        }.value
     }
 
     /// Walks back day by day from today until every stock's answer is settled (or the look-back runs out).
@@ -119,10 +172,8 @@ struct DaysSinceRule: Codable, Equatable {
             if k > 0 && open == 0 { break }
             progress = "\(col) \(k)/\(days.count - 1)"
             // show what's known so far (runs still growing show their length up to here) — the walk can take a while
-            if k % 5 == 0 {
-                result[col] = Self.answers(st.mapValues { ($0.trueNow, $0.lastTrue) }); version &+= 1
-                await Task.yield()
-            }
+            result[col] = Self.answers(st.mapValues { ($0.trueNow, $0.lastTrue) }); version &+= 1
+            await Task.yield()
         }
         return Self.answers(st.mapValues { ($0.trueNow, $0.lastTrue) })
     }

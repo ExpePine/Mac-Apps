@@ -771,6 +771,46 @@ struct DeliveryColumns {
 
     /// Pine's ta.percentrank(src, length) on the last bar: % of the previous `length` values that are ≤ the current one
     /// (na until length + 1 bars exist).
+    /// A plain delivery column's value by name (the ones DeliveryColumns holds; nil for others).
+    func value(_ n: String) -> Double? {
+        switch n {
+        case "DLVR": return dlvr ?? 0
+        case "Safety": return safety
+        case "DQ_PRANK": return pctRank
+        case "JUMP": return jump
+        case "DELSMA": return delSma
+        case "STREAK": return streak.map(Double.init)
+        case "HI/T3": return hiT3
+        case "DAYS_DELSMA": return delsmaDays.map(Double.init)
+        case "DELSMAC": return delSmaC
+        case "DEL2": return del2
+        case "DEL2C": return del2c
+        case "HI_CHG": return hiChg
+        case "HI_CHG_DAYS": return hiChgDays.map(Double.init)
+        case "DELIV_LINE": return dLine
+        case "DELIV_HIGH": return dHigh
+        case "DELIV_SMA22": return dSma22
+        case "DELIV_SMA66": return dSma66
+        case "DELIV_PRANK": return dPrank
+        case "DELIV_PCT": return delivPct
+        case "DEAL_BUY": return dealBuy
+        case "DEAL_SELL": return dealSell
+        case "DEAL_NET": return (dealBuy ?? 0) - (dealSell ?? 0)
+        case "DEALSIZE": return (dealBuy ?? 0) + (dealSell ?? 0)
+        case "HI_RATIO": return hiRatio
+        case "LINE_GROW": return lineGrow
+        case "STEEP_Z": return steepZ
+        case "Z_PRANK": return zPRank
+        case "Z_PRANK_DAYS": return zDays.map(Double.init)
+        case "DEAL_PRANK": return dealPR
+        default: return nil
+        }
+    }
+    static let plainNames: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "HI/T3", "DAYS_DELSMA",
+        "DELSMAC", "DEL2", "DEL2C", "HI_CHG", "HI_CHG_DAYS", "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66",
+        "DELIV_PRANK", "DELIV_PCT", "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW",
+        "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"]
+
     static func percentRank(_ x: [Double], length: Int, at i: Int? = nil) -> Double? {
         let i = i ?? x.count - 1
         guard length > 0, i >= length, i < x.count else { return nil }
