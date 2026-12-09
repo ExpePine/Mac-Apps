@@ -512,6 +512,7 @@ struct SheetTableView: NSViewRepresentable {
                            background: parent.painter?.color(for: data, column: index),
                            suffix: index == (parent.chartDotsAfter ?? 0) ? parent.labelSuffix?(data) : nil,
                            prefix: parent.cellTag?(data, index))
+            cell.animatesShape = index < parent.headers.count && parent.headers[index].hasPrefix("SHAPE")
             cell.setChanged(parent.changedCell?(data, index))
             let q = parent.findQuery
             if !q.isEmpty, text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
@@ -581,6 +582,45 @@ final class SheetCellView: NSTableCellView {
 
     private var flashLayer: CALayer?
     private var changeLayer: CALayer?
+
+    // SHAPE cells: on hover the sparkline draws itself bar by bar, first to last
+    var animatesShape = false
+    private var shapeTimer: Timer?
+    private var hoverArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let a = hoverArea { removeTrackingArea(a) }
+        let a = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        addTrackingArea(a); hoverArea = a
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard animatesShape else { return }
+        let full = label.attributedStringValue
+        let n = full.length
+        guard n > 1 else { return }
+        var k = 0
+        shapeTimer?.invalidate()
+        shapeTimer = Timer.scheduledTimer(withTimeInterval: 0.9 / Double(n), repeats: true) { [weak self] t in
+            k += 1
+            let a = NSMutableAttributedString(attributedString: full)
+            if k < n { a.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: k, length: n - k)) }
+            self?.label.attributedStringValue = a
+            if k >= n { t.invalidate() }
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) { finishShape() }
+
+    private func finishShape() {
+        guard let t = shapeTimer else { return }
+        t.invalidate(); shapeTimer = nil
+        let a = NSMutableAttributedString(attributedString: label.attributedStringValue)
+        a.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: a.length))
+        a.addAttribute(.foregroundColor, value: NSColor.labelColor, range: NSRange(location: 0, length: a.length))
+        label.attributedStringValue = a
+    }
 
     /// Shaded border when the value changed since the previous day (tooltip = yesterday's value).
     func setChanged(_ previous: String?) {
@@ -658,6 +698,7 @@ final class SheetCellView: NSTableCellView {
 
     func configure(text: String, alignRight: Bool, bold: Bool, background: NSColor?, suffix: (String, NSColor)? = nil,
                    prefix: (String, NSColor)? = nil) {
+        shapeTimer?.invalidate(); shapeTimer = nil
         let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize - 1, weight: bold ? .semibold : .regular)
         label.alignment = alignRight ? .right : .left
         label.font = font
