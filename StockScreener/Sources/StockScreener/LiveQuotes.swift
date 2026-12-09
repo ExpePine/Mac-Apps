@@ -86,8 +86,11 @@ import AppKit
         guard symbols.count > 2 else { lastError = "Import the sheet first — its stock list is what gets tracked."; return }
         updating = true
         progress = (0, symbols.count)
+        // progress at most every 5 s: each update redraws windows that watch live prices (the Daily gainers
+        // table took ~0.6 s each — the Profiler's repeated freezes)
+        var shownAt = Date()
         let (fresh, failed) = await YahooClient.fetchAll(symbols, range: "5d", width: 10) { [weak self] d, t in
-            if d == t || d % 50 == 0 { self?.progress = (d, t) }     // not 2,000 redraws per sweep
+            if d == t || Date().timeIntervalSince(shownAt) > 5 { shownAt = Date(); self?.progress = (d, t) }
         }
         updating = false
         guard !fresh.series.isEmpty else {
