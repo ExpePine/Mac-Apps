@@ -600,15 +600,23 @@ final class SheetCellView: NSTableCellView {
         let full = label.attributedStringValue
         let n = full.length
         guard n > 1 else { return }
-        var k = 0
+        shapeStep = 0
+        shapeFull = full
         shapeTimer?.invalidate()
-        shapeTimer = Timer.scheduledTimer(withTimeInterval: 0.9 / Double(n), repeats: true) { [weak self] t in
-            k += 1
-            let a = NSMutableAttributedString(attributedString: full)
-            if k < n { a.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: k, length: n - k)) }
-            self?.label.attributedStringValue = a
-            if k >= n { t.invalidate() }
-        }
+        shapeTimer = Timer.scheduledTimer(timeInterval: 0.9 / Double(n), target: self, selector: #selector(stepShape),
+                                          userInfo: nil, repeats: true)
+    }
+
+    private var shapeStep = 0
+    private var shapeFull = NSAttributedString()
+
+    @objc private func stepShape() {
+        let n = shapeFull.length
+        shapeStep += 1
+        let a = NSMutableAttributedString(attributedString: shapeFull)
+        if shapeStep < n { a.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: shapeStep, length: n - shapeStep)) }
+        label.attributedStringValue = a
+        if shapeStep >= n { shapeTimer?.invalidate(); shapeTimer = nil }
     }
 
     override func mouseExited(with event: NSEvent) { finishShape() }
@@ -616,10 +624,7 @@ final class SheetCellView: NSTableCellView {
     private func finishShape() {
         guard let t = shapeTimer else { return }
         t.invalidate(); shapeTimer = nil
-        let a = NSMutableAttributedString(attributedString: label.attributedStringValue)
-        a.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: a.length))
-        a.addAttribute(.foregroundColor, value: NSColor.labelColor, range: NSRange(location: 0, length: a.length))
-        label.attributedStringValue = a
+        label.attributedStringValue = shapeFull
     }
 
     /// Shaded border when the value changed since the previous day (tooltip = yesterday's value).
