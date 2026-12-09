@@ -269,6 +269,10 @@ final class ScreenerViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedHR")
                 if !self.settings.filterColumns.contains("HI_RATIO") { self.settings.filterColumns.append("HI_RATIO") }
             }
+            if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "shape.added") {
+                UserDefaults.standard.set(true, forKey: "shape.added")
+                if !self.settings.filterColumns.contains("SHAPE") { self.settings.filterColumns.insert("SHAPE", at: min(1, self.settings.filterColumns.count)) }
+            }
             if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedLH2") {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedLH2")
                 for n in ["DELIV_LINE", "DELIV_HIGH", "LINE_GROW"] where !self.settings.filterColumns.contains(n) { self.settings.filterColumns.append(n) }
@@ -669,6 +673,40 @@ final class ScreenerViewModel: ObservableObject {
         return SheetTable(headers: t.headers + extra, rows: rows, originalHeaders: t.originalHeaders + extra)
     }
 
+    /// SHAPE: the close as a tiny text sparkline (▁▂▃▅▇), daily / weekly / monthly — its number is the % change
+    /// over that stretch, so the column sorts.
+    private func withShapeColumn(_ t: SheetTable) -> SheetTable {
+        guard let label = t.index(of: settings.labelColumn) ?? (t.headers.isEmpty ? nil : 0) else { return t }
+        let mode = UserDefaults.standard.string(forKey: "shape.mode") ?? "D"
+        let n = 24
+        let rows = t.rows.map { row -> SheetRow in
+            var closes: [Double] = []
+            if let p = priceBook.series(for: row.text(label)) {
+                if mode == "D" { closes = Array(p.closes.suffix(n)) }
+                else {                                         // last close of each week / month
+                    var last: [String: Double] = [:], order: [String] = []
+                    for (d, c) in zip(p.days, p.closes) {
+                        let k = mode == "M" ? String(d.prefix(7)) : ScreenerViewModel.weekStart(d)
+                        if last[k] == nil { order.append(k) }
+                        last[k] = c
+                    }
+                    closes = order.suffix(n).compactMap { last[$0] }
+                }
+            }
+            let shape = Self.spark(closes)
+            let chg: Double? = closes.count > 1 && closes[0] > 0 ? (closes[closes.count - 1] / closes[0] - 1) * 100 : nil
+            return SheetRow(id: row.id, cells: row.cells + [shape], numbers: row.numbers + [chg])
+        }
+        let name = t.index(of: "SHAPE") == nil ? "SHAPE" : "SHAPE (Yahoo)"
+        return SheetTable(headers: t.headers + [name], rows: rows, originalHeaders: t.originalHeaders + [name])
+    }
+
+    nonisolated static func spark(_ v: [Double]) -> String {
+        guard let lo = v.min(), let hi = v.max(), hi > lo else { return v.isEmpty ? "" : String(repeating: "▄", count: v.count) }
+        let bars = Array("▁▂▃▄▅▆▇█")
+        return String(v.map { bars[min(7, Int(($0 - lo) / (hi - lo) * 7.999))] })
+    }
+
     /// MOR / DAY from the stored Yahoo 5-minute bars (see Intraday5m.swift), on the sheet's data day.
     /// The columns are always there (blank until the 5-minute data is downloaded and calculated).
     private func withIntradayColumns(_ t: SheetTable) -> SheetTable {
@@ -770,7 +808,7 @@ final class ScreenerViewModel: ObservableObject {
         let t1 = P.measure("Table · delivery columns") { withDeliveryColumns(t0) }
         let t2 = P.measure("Table · Pine columns") { withPineColumns(t1) }
         let t3 = P.measure("Table · intraday columns") { withIntradayColumns(t2) }
-        let t4 = P.measure("Table · price T3 columns") { withPriceT3Columns(t3) }
+        let t4 = P.measure("Table · price T3 columns") { withShapeColumn(withPriceT3Columns(t3)) }
         let t5 = P.measure("Table · earnings columns") { withEarningsColumns(t4) }
         let base = P.measure("Table · scores") { withScores(t5) }
         let newTable = P.measure("Table · weights") { withWeights(base) }

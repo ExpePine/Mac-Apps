@@ -52,6 +52,7 @@ struct ColumnMenuView: View {
             DaysSinceEditor(column: name)
             if name.contains("HI_CHG") { HiChgSetting() }
             if name.contains("LINE_GROW") { LineGrowSetting() }
+            if name.hasPrefix("SHAPE") { ShapeSetting() }
 
             if ["REV_YOY", "PAT_YOY", "REV_QOQ", "PAT_QOQ", "EARNINGS"].contains(where: { name.hasPrefix($0) }) {
                 GrowthDaysPicker(compact: true)
@@ -250,5 +251,18 @@ struct LineGrowSetting: View {
         .font(.caption)
         .onChange(of: n) { _ in DeliveryCenter.shared.refreshColumns() }
         .help("The delivery chart's orange line (smooth QTY, or whatever the chart's Delivery metric is) today ÷ N trading days ago · 1.00 = unchanged · 1.50 = 50% higher")
+    }
+}
+
+
+/// SHAPE: daily, weekly or monthly closes.
+struct ShapeSetting: View {
+    @EnvironmentObject var vm: ScreenerViewModel
+    @AppStorage("shape.mode") private var mode = "D"
+    var body: some View {
+        Picker("Shape of the last 24", selection: $mode) { Text("days").tag("D"); Text("weeks").tag("W"); Text("months").tag("M") }
+            .pickerStyle(.segmented).font(.caption)
+            .onChange(of: mode) { _ in vm.scheduleTableRebuild() }
+            .help("A tiny line of the closes; sorting uses the % change over the same stretch")
     }
 }
