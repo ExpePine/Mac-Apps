@@ -840,7 +840,7 @@ final class ReelPool: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         v.uiDelegate = self
         slots[key] = slot
         gotos[key] = goTo
-        v.load(URLRequest(url: url))
+        v.airLoad(url)
         return v
     }
 
@@ -874,7 +874,7 @@ final class ReelPool: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     func signIn(slot: Int) {
         guard let entry = views.first(where: { slots[$0.key] == slot && $0.value.superview != nil }),
               let u = URL(string: "https://in.tradingview.com/accounts/signin/") else { return }
-        entry.value.load(URLRequest(url: u))
+        entry.value.airLoad(u)
     }
 
     private func slot(of web: WKWebView) -> Int {

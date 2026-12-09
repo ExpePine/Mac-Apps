@@ -234,6 +234,7 @@ struct FilterView: View {
                 if let first = vm.filterSelection.first { EarningsSummaryButton(symbol: vm.rowKey(first), compact: false) }
                 Button { openWindow(id: "fdays") } label: { Label("F counts", systemImage: "chart.bar.doc.horizontal") }
                     .help("How many stocks meet each F formula (notes, F alerts, F combinations), day by day")
+                AirplaneToggle()
                 DaysSinceToggle()
                 Toggle(isOn: $showCondCounts) { Label("✓ counts", systemImage: "number") }
                     .help("Show in each column header how many of all stocks meet that column's Filter condition(s) alone (✓123)")

@@ -45,7 +45,7 @@ enum SheetService {
         cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         cfg.timeoutIntervalForRequest = 60
         cfg.timeoutIntervalForResource = 120   // a stuck download can't block later checks
-        return URLSession(configuration: cfg)
+        return URLSession(configuration: Airplane.guarded(cfg))
     }()
 
     /// Describes a link: live sheet vs "Publish to web" copy, and which tab.

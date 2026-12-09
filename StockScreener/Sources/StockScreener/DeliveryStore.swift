@@ -78,7 +78,7 @@ enum NSEDeliveryClient {
         cfg.timeoutIntervalForRequest = 30
         cfg.timeoutIntervalForResource = 90
         cfg.httpMaximumConnectionsPerHost = 4
-        return URLSession(configuration: cfg)
+        return URLSession(configuration: Airplane.guarded(cfg))
     }()
 
     static func fileName(_ day: String) -> String {

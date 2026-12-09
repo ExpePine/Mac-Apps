@@ -103,7 +103,7 @@ enum YahooClient {
         cfg.timeoutIntervalForRequest = 20
         cfg.timeoutIntervalForResource = 40
         cfg.httpMaximumConnectionsPerHost = 6
-        return URLSession(configuration: cfg)
+        return URLSession(configuration: Airplane.guarded(cfg))
     }()
 
     /// NSE symbol as Yahoo writes it, e.g. "TCS" -> "TCS.NS", "M&M" -> "M%26M.NS".

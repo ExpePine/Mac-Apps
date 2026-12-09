@@ -208,6 +208,7 @@ final class ScreenerViewModel: ObservableObject {
         freshness = Persistence.loadFreshness()
         alertState = Persistence.loadAlertState()
         FindRouter.install()
+        Airplane.install()
     }
 
     // MARK: Data source
@@ -393,6 +394,15 @@ final class ScreenerViewModel: ObservableObject {
     }
 
     func refresh(force: Bool = false) async {
+        // Airplane mode: the newest stored daily sheet instead of Google
+        if Airplane.on {
+            if !hasData || force, let d = HistoryStore.days().last, let raw = HistoryStore.load(d),
+               let t = try? SheetService.parse(raw).table {
+                setTable(t); adoptColumnSpelling()
+            }
+            errorMessage = nil; lastFetchFailed = false
+            return
+        }
         guard !settings.sheetLink.isEmpty else { return }
         guard let url = SheetService.csvURL(from: settings.sheetLink) else {
             errorMessage = "Couldn't understand the sheet link. Open Sheet settings and paste it again."

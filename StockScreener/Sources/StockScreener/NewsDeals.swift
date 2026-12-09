@@ -30,7 +30,7 @@ enum NSEDealsClient {
         c.httpCookieStorage = HTTPCookieStorage()
         c.httpCookieAcceptPolicy = .always
         c.timeoutIntervalForRequest = 25
-        return URLSession(configuration: c)
+        return URLSession(configuration: Airplane.guarded(c))
     }()
     private static var warmedAt = Date.distantPast
     private static let ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"

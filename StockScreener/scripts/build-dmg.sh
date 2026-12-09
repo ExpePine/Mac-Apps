@@ -27,6 +27,11 @@ cp "$BIN_DIR/$EXEC_NAME" "$APP/Contents/MacOS/$EXEC_NAME"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD_NUMBER/g" \
     "$ROOT/Resources/Info.plist" > "$APP/Contents/Info.plist"
 
+# chart library inside the app, so delivery charts draw offline (falls back to the web copy if this fails)
+curl -fsSL --retry 3 -o "$APP/Contents/Resources/lightweight-charts.standalone.production.js" \
+    "https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js" \
+    || echo "warning: chart library not bundled"
+
 if [ -d "$ROOT/Resources/AppIcon.iconset" ]; then
     iconutil -c icns "$ROOT/Resources/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 fi

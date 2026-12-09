@@ -214,7 +214,7 @@ import AppKit
             }
         }
         shown.remove(ObjectIdentifier(v))
-        v.load(URLRequest(url: url))
+        v.airLoad(url)
         let deadline = Date().addingTimeInterval(maxWait)
         var ready = false
         try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -513,7 +513,7 @@ struct QuickRetakeView: View {
             if let d = QuickCenter.deliveryData(vm, symbol) { h.show(d) }
         } else if let url = vm.chartURL(symbol, column: min(chart, max(0, vm.chartCount - 1))) {
             let v = QuickCenter.newTVPage(account: TVAccounts.account(forChart: chart), frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
-            v.load(URLRequest(url: url))
+            v.airLoad(url)
             web = v
         }
     }

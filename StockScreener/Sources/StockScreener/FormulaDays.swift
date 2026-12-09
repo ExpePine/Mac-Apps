@@ -455,7 +455,9 @@ struct FormulaDaysView: View {
                 Text("trading days")
                 Menu("Presets") { ForEach([5, 10, 22, 30, 60, 90, 120, 250], id: \.self) { d in Button("\(d) days") { horizon = d } } }.fixedSize()
                 Spacer()
-                Picker("Sort", selection: $sortBy) { Text("As listed").tag(0); Text("Avg %").tag(1); Text("Win %").tag(2); Text("Signals").tag(3) }.fixedSize()
+                Button { sortBy = sortBy == 4 ? 0 : 4 } label: { Label("Rank", systemImage: "trophy") }
+                    .help("Rank formulas by Lift, Median, Up, Caught and Worst together (≥ 30 signals) — top 5 shaded")
+                Picker("Sort", selection: $sortBy) { Text("As listed").tag(0); Text("Avg %").tag(1); Text("Win %").tag(2); Text("Signals").tag(3); Text("Rank").tag(4) }.fixedSize()
             }
             Text("Formulas come from your F notes (the recognised chips), F alerts and saved F combinations. Each cell = how many stocks met the formula that day (formulas using only NSE delivery columns go back as far as the delivery data; others only to stored sheet days); the last column is today's live data. — = a column the formula uses wasn't stored that day. Click a number for the stocks.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -675,8 +677,26 @@ struct FormulaDaysView: View {
         case 1: return fs.sorted { (success[$0.key]?.avg ?? -9) > (success[$1.key]?.avg ?? -9) }
         case 2: return fs.sorted { (success[$0.key]?.win ?? -9) > (success[$1.key]?.win ?? -9) }
         case 3: return fs.sorted { (success[$0.key]?.signals ?? 0) > (success[$1.key]?.signals ?? 0) }
+        case 4: let r = rankOrder(fs); return fs.sorted { (r[$0.key] ?? 999) < (r[$1.key] ?? 999) }
         default: return fs
         }
+    }
+
+    /// Rank: each formula's place on Lift, Median, Up, Caught and Worst, averaged (formulas with ≥ 30 signals).
+    /// 1 = best overall.
+    private func rankOrder(_ fs: [FFormula]) -> [String: Int] {
+        let ok = fs.filter { (success[$0.key]?.signals ?? 0) >= 30 }
+        let measures: [(FFormula) -> Double] = [
+            { lead[$0.key]?.lift ?? 0 }, { success[$0.key]?.median ?? -9 }, { success[$0.key]?.win ?? 0 },
+            { l in lead[l.key].map { $0.events > 0 ? Double($0.caught) / Double($0.events) : 0 } ?? 0 },
+            { success[$0.key]?.worst ?? -9 }]
+        var score: [String: Double] = [:]
+        for m in measures {
+            for (i, f) in ok.sorted(by: { m($0) > m($1) }).enumerated() { score[f.key, default: 0] += Double(i) }
+        }
+        var out: [String: Int] = [:]
+        for (i, f) in ok.sorted(by: { (score[$0.key] ?? 0) < (score[$1.key] ?? 0) }).enumerated() { out[f.key] = i + 1 }
+        return out
     }
 
     private func grid(_ fs: [FFormula]) -> some View {
@@ -702,18 +722,21 @@ struct FormulaDaysView: View {
                     }
                 }
                 Divider()
+                let ranks: [String: Int] = sortBy == 4 ? rankOrder(fs) : [:]
                 ForEach(fs) { f in
                     let row = c.counts[f.key] ?? [:]
+                    let place = ranks[f.key]
                     let maxV = max(1, row.values.compactMap { $0?.count }.max() ?? 1)
                     GridRow {
                         Button { selected = f.key } label: {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(f.titled).font(.caption.monospaced()).lineLimit(1)
+                                Text((place.map { "#\($0)  " } ?? "") + f.titled).font(.caption.monospaced()).lineLimit(1)
                                 Text(f.source).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                 daysTag(f)
                             }
                             .frame(width: 320, alignment: .leading).padding(4)
-                            .background(selected == f.key ? Color.accentColor.opacity(0.12) : Color.clear)
+                            .background(selected == f.key ? Color.accentColor.opacity(0.12)
+                                        : ((place ?? 99) <= 5 ? Color.green.opacity(0.18) : Color.clear))
                         }
                         .buttonStyle(.plain)
                         .contextMenu {

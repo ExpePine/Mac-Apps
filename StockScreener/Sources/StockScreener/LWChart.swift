@@ -522,7 +522,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
         ucc.add(WeakHandler(self), name: "fm")
         view.navigationDelegate = self
         view.setValue(false, forKey: "drawsBackground")
-        view.loadHTMLString(Self.html, baseURL: URL(string: "https://cdn.jsdelivr.net/"))
+        view.loadHTMLString(Self.pageHTML, baseURL: URL(string: "https://cdn.jsdelivr.net/"))
     }
 
     @MainActor func show(_ data: LWChartData) {
@@ -580,6 +580,16 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
         ready = true
         if let p = pending { pending = nil; webView.evaluateJavaScript(p) { [weak self] r, e in self?.handle(r, e) } }
     }
+
+    /// The chart library ships inside the app (copied in at build time), so charts draw offline; the web copy
+    /// is only the fallback.
+    static let pageHTML: String = {
+        guard let u = Bundle.main.url(forResource: "lightweight-charts.standalone.production", withExtension: "js"),
+              let js = try? String(contentsOf: u, encoding: .utf8),
+              let a = html.range(of: "<script src=\"https://cdn.jsdelivr.net/npm/lightweight-charts"),
+              let b = html.range(of: "</script>", range: a.upperBound..<html.endIndex) else { return html }
+        return html.replacingCharacters(in: a.lowerBound..<b.upperBound, with: "<script>" + js + "</script>")
+    }()
 
     static let html = """
     <!doctype html><html><head><meta charset="utf-8">

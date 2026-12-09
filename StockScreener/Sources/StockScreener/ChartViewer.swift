@@ -273,7 +273,7 @@ struct ChartViewer: View {
            ChartLinkBook.layoutID(cur.absoluteString) == layout, let want = TVRange.symbol(in: url) {
             let wanted = url, sym = symbol
             let ticker = (want.split(separator: ":").last.map(String.init) ?? want).uppercased()
-            func full() { web.view.stopLoading(); web.view.load(URLRequest(url: wanted)); centreOnGoTo() }
+            func full() { web.view.stopLoading(); web.view.airLoad(wanted); centreOnGoTo() }
             TVRange.run(web.view, TVRange.setSymbolBody(want)) { r in
                 guard symbol == sym else { return }
                 guard r == "ok" else { full(); return }
@@ -297,7 +297,7 @@ struct ChartViewer: View {
             centreOnGoTo()
         } else {
             web.view.stopLoading()
-            web.view.load(URLRequest(url: url))
+            web.view.airLoad(url)
             centreOnGoTo()
         }
         preloadNext(column: c, account: acct)
@@ -480,7 +480,7 @@ final class WebHolder: NSObject, ObservableObject, WKUIDelegate, WKNavigationDel
             if views[a]?.url?.absoluteString == u.absoluteString { continue }
             let v = make(a)
             v.frame = NSRect(origin: .zero, size: size.width > 100 ? size : CGSize(width: 1200, height: 700))
-            v.load(URLRequest(url: u))
+            v.airLoad(u)
             spares[k] = v; spareOrder.append(k)
         }
     }
@@ -568,7 +568,7 @@ final class WebHolder: NSObject, ObservableObject, WKUIDelegate, WKNavigationDel
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if navigationAction.targetFrame == nil, views.values.contains(where: { $0 === webView }) || spares.values.contains(where: { $0 === webView }), let u = navigationAction.request.url {
-            webView.load(URLRequest(url: u))
+            webView.airLoad(u)
             decisionHandler(.cancel)
             return
         }
@@ -593,7 +593,7 @@ final class WebHolder: NSObject, ObservableObject, WKUIDelegate, WKNavigationDel
             for c in old { group.enter(); store.delete(c) { group.leave() } }
             group.notify(queue: .main) {
                 guard let self else { return }
-                if let u = URL(string: "https://www.tradingview.com/accounts/signin/") { self.view.load(URLRequest(url: u)) }
+                if let u = URL(string: "https://www.tradingview.com/accounts/signin/") { self.view.airLoad(u) }
                 self.signTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkSignedIn() }
             }
         }
