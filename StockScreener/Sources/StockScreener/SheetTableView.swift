@@ -602,10 +602,16 @@ final class SheetCellView: NSTableCellView {
         guard n > 1 else { return }
         shapeStep = 0
         shapeFull = full
+        // how many bars fit in the column right now: if not all, scroll through them like a ticker
+        let barW = max(1, NSAttributedString(string: "█", attributes: full.attributes(at: 0, effectiveRange: nil)).size().width)
+        shapeFits = max(1, Int(label.bounds.width / barW))
+        let steps = shapeFits >= n ? n : n - shapeFits + 1
         shapeTimer?.invalidate()
-        shapeTimer = Timer.scheduledTimer(timeInterval: 0.9 / Double(n), target: self, selector: #selector(stepShape),
-                                          userInfo: nil, repeats: true)
+        shapeTimer = Timer.scheduledTimer(timeInterval: (shapeFits >= n ? 0.9 : 2.0) / Double(steps), target: self,
+                                          selector: #selector(stepShape), userInfo: nil, repeats: true)
     }
+
+    private var shapeFits = 0
 
     private var shapeStep = 0
     private var shapeFull = NSAttributedString()
@@ -613,6 +619,12 @@ final class SheetCellView: NSTableCellView {
     @objc private func stepShape() {
         let n = shapeFull.length
         shapeStep += 1
+        if shapeFits < n {                                  // ticker: a window of the bars that fit, sliding left
+            let start = min(shapeStep, n - shapeFits)
+            label.attributedStringValue = shapeFull.attributedSubstring(from: NSRange(location: start, length: shapeFits))
+            if start >= n - shapeFits { shapeTimer?.invalidate(); shapeTimer = nil }
+            return
+        }
         let a = NSMutableAttributedString(attributedString: shapeFull)
         if shapeStep < n { a.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: shapeStep, length: n - shapeStep)) }
         label.attributedStringValue = a
