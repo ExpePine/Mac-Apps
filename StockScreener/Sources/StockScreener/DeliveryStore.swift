@@ -600,6 +600,8 @@ struct DeliveryColumns {
     static let lineGrowNs = [5, 10, 20, 30, 44, 66, 100]
     var hiSteps: Double? = nil   // HI_STEPS = times the blue highest stepped up in the last N days (Del2.hiStepsN)
     var hiClimb: Double? = nil   // HI_CLIMB = % the blue highest changed over those N days
+    var lineSteps: Double? = nil // LINE_STEPS = days the orange line (smooth QTY …) rose in those N days
+    var lineClimb: Double? = nil // LINE_CLIMB = % the orange line changed over those N days
     var lineGrow: Double? = nil  // LINE_GROW = smooth line ÷ smooth line[N] (N = setting: 10, 20, 30 … trading days)
     /// HI_RATIO = blue highest ÷ orange line (e.g. smooth QTY): 1.00 = the line is at its highest, 2.00 = half of it
     var hiRatio: Double? { guard let h = dHigh, let l = dLine, l > 0 else { return nil }; return h / l }
@@ -673,6 +675,10 @@ struct DeliveryColumns {
         if e - sN >= 0, let a = hiArr[e - sN], a > 0, let b = hiArr[e] {
             c.hiSteps = Double(((e - sN + 1)...e).filter { (hiArr[$0] ?? 0) > (hiArr[$0 - 1] ?? .infinity) }.count)
             c.hiClimb = (b / a - 1) * 100
+        }
+        if e - sN >= 0, line[e - sN] > 0 {
+            c.lineSteps = Double(((e - sN + 1)...e).filter { line[$0] > line[$0 - 1] }.count)
+            c.lineClimb = (line[e] / line[e - sN] - 1) * 100
         }
         guard extras else { c.seriesCode = i < s.seriesCode.count ? s.seriesCode[i] : ""; return c }
         let zr = Steep.zAndPRank(s, at: i)
@@ -811,6 +817,8 @@ struct DeliveryColumns {
         case "LINE_GROW": return lineGrow
         case "HI_STEPS": return hiSteps
         case "HI_CLIMB": return hiClimb
+        case "LINE_STEPS": return lineSteps
+        case "LINE_CLIMB": return lineClimb
         case let x where x.hasPrefix("LINE_GROW_"): return Int(x.dropFirst(10)).flatMap { lineGrows[$0] }
         case "STEEP_Z": return steepZ
         case "Z_PRANK": return zPRank
@@ -822,7 +830,7 @@ struct DeliveryColumns {
     static let plainNames: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "HI/T3", "DAYS_DELSMA",
         "DELSMAC", "DEL2", "DEL2C", "HI_CHG", "HI_CHG_DAYS", "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66",
         "DELIV_PRANK", "DELIV_PCT", "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW",
-        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB"]
+        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB"]
 
     static func percentRank(_ x: [Double], length: Int, at i: Int? = nil) -> Double? {
         let i = i ?? x.count - 1

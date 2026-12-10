@@ -52,7 +52,7 @@ struct ColumnMenuView: View {
             DaysSinceEditor(column: name)
             if name.contains("HI_CHG") { HiChgSetting() }
             if name.contains("LINE_GROW") { LineGrowSetting() }
-            if name.contains("HI_STEPS") || name.contains("HI_CLIMB") { HiStepsSetting() }
+            if name.contains("_STEPS") || name.contains("_CLIMB") { HiStepsSetting() }
             if name.hasPrefix("SHAPE") { ShapeSetting() }
 
             if ["REV_YOY", "PAT_YOY", "REV_QOQ", "PAT_QOQ", "EARNINGS"].contains(where: { name.hasPrefix($0) }) {
@@ -260,10 +260,10 @@ struct LineGrowSetting: View {
 struct HiStepsSetting: View {
     @AppStorage("hi.stepsN") private var n = 22
     var body: some View {
-        Picker("HI_STEPS / HI_CLIMB over the last", selection: $n) { ForEach([5, 10, 20, 22, 30, 44, 66, 100], id: \.self) { Text("\($0) days").tag($0) } }
+        Picker("HI_ / LINE_ STEPS & CLIMB over the last", selection: $n) { ForEach([5, 10, 20, 22, 30, 44, 66, 100], id: \.self) { Text("\($0) days").tag($0) } }
             .font(.caption).fixedSize()
             .onChange(of: n) { _ in DeliveryCenter.shared.refreshColumns() }
-            .help("HI_STEPS = how many times the blue highest stepped up in these days · HI_CLIMB = % it changed over them")
+            .help("HI_STEPS = how many times the blue highest stepped up in these days · HI_CLIMB = % it changed over them · LINE_STEPS / LINE_CLIMB = the same for the orange line (smooth QTY): days it rose, % change")
     }
 }
 
