@@ -32,6 +32,7 @@ struct ChartReelView: View {
     @State private var sinceStatus: String?
     /// Charts only: hides the bars, list strip and slider (← → still step; Esc or the button brings them back).
     @AppStorage("reel.expanded") private var expanded = false
+    @AppStorage("checks.on") private var checksOn = false
     @AppStorage("reel.layout") private var layout = ReelLayout.chart1.rawValue
     @AppStorage("reel.preload") private var preload = true
     @AppStorage("reel.seconds") private var seconds = 3.0
@@ -191,6 +192,10 @@ struct ChartReelView: View {
             } else {
                 if !expanded {
                     infoBar(current, count: list.count)
+                    Divider()
+                }
+                if checksOn, let current {
+                    ChecksBand(symbol: current.symbol, day: current.goTo ?? current.day)
                     Divider()
                 }
                 charts(current).overlay(alignment: .center) {
@@ -508,6 +513,8 @@ struct ChartReelView: View {
                         .background(Color.secondary.opacity(0.15), in: Capsule())
                 }
                 Spacer()
+                Toggle("☑ Checks", isOn: $checksOn).toggleStyle(.button)
+                    .help("A band of your conditions (e.g. LINE_GROW > 2): the app's ✓/✗ on the chart's day + your own tick")
                 if let g = it.gainer, let day = it.day {
                     let grade = vm.pickGrade(g.symbol, day: day)
                     Button { vm.cyclePick(g, day: day); refresh += 1 } label: {
