@@ -327,6 +327,7 @@ struct LWChartData: Encodable {
                     let st = ((e - sN + 1)...e).filter { gl[$0] > gl[$0 - 1] }.count
                     parts.append(String(format: "LINE_STEPS %d · LINE_CLIMB %+.0f%%", st, (gl[e] / gl[e - sN] - 1) * 100))
                 }
+                if let p = Del2.pressure(line: gl, close: s.close, end: e, n: sN) { parts.append(String(format: "PRESSURE %+.2f", p)) }
                 if !parts.isEmpty { d.trend[s.days[e]] = "\(sN)d: " + parts.joined(separator: " · ") }
             }
             let hc = Del2.hiChangeSeries(s)
@@ -1209,7 +1210,7 @@ struct ChartStyle: Codable, Equatable {
         ("w:Z_PRANK", "W_Z_PRANK", "#CE93D8"), ("w:DEAL_PRANK", "W_DEAL_PRANK", "#CE93D8"),
         ("hichg", "HI_CHG % + days since a step up above the HI_CHG_DAYS setting", "#FFD54F"),
         ("linegrow", "LINE_GROW: smooth line ÷ smooth line N days ago (N in the LINE_GROW column's ▼)", "#FFAB40"),
-        ("trend", "HI_STEPS · HI_CLIMB · LINE_STEPS · LINE_CLIMB (N in those columns' ▼)", "#69F0AE"),
+        ("trend", "HI_STEPS · HI_CLIMB · LINE_STEPS · LINE_CLIMB · PRESSURE (N in those columns' ▼)", "#69F0AE"),
         ("dayvals", "today's daily values (monthly chart)", "#80CBC4"),
         ("metric", "Delivery (smooth QTY)", "#FF9800"), ("highest", "highest", "#2962FF"), ("sma22", "sma22", "#00BCD4"),
         ("sma66", "sma66", "#E91E63"), ("percentrank", "percentrank", "#90CAF9"), ("delsmac", "DELSMAC", "#00E676"),

@@ -40,7 +40,7 @@ extension ScreenerViewModel {
     static let deliveryColumnNames = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3",
                                       "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "NSE_SERIES", "DEAL_PRANK", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "HI_CHG", "HI_CHG_DAYS",
                                       "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
-                                      "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW", "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB"]
+                                      "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW", "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE"]
     static func isDeliveryColumn(_ h: String) -> Bool {
         var base = h.hasSuffix(" (NSE)") ? String(h.dropLast(6)) : h
         if base.hasPrefix("M_") || base.hasPrefix("W_") { base = String(base.dropFirst(2)) }   // monthly / weekly versions (M_DELSMA, W_DELSMA …)
@@ -180,7 +180,7 @@ extension ScreenerViewModel {
         // the per-stock delivery columns (the costly part) only when one of them is wanted
         let basic: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "t3Color", "HI/T3", "DAYS_DELSMA", "DELSMAC", "DEL2", "DEL2C", "C/DL2C", "HI_CHG", "HI_CHG_DAYS",
                      "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
-                     "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW", "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB"]
+                     "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW", "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE"]
         let needCols = idx.contains { basic.contains($0.n) }
         // only the stocks in this table (a one-row table — the trace-back — then costs one stock, not all of them)
         let cols: [String: DeliveryColumns] = {
@@ -269,6 +269,7 @@ extension ScreenerViewModel {
                 case "HI_CLIMB": v = c?.hiClimb; f = "%.1f"
                 case "LINE_STEPS": v = c?.lineSteps; f = "%.0f"
                 case "LINE_CLIMB": v = c?.lineClimb; f = "%.1f"
+                case "PRESSURE": v = c?.pressure; f = "%.2f"
                 case let x where x.hasPrefix("LINE_GROW_"): v = c?.value(x); f = "%.2f"
                 default:                                   // C/DL2C on that day
                     let close = Self.close(of: sym, on: day, prices: priceBook.series(for: sym), nse: dc.book.series[sym])

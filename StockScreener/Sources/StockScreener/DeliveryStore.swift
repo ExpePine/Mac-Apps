@@ -602,6 +602,7 @@ struct DeliveryColumns {
     var hiClimb: Double? = nil   // HI_CLIMB = % the blue highest changed over those N days
     var lineSteps: Double? = nil // LINE_STEPS = days the orange line (smooth QTY …) rose in those N days
     var lineClimb: Double? = nil // LINE_CLIMB = % the orange line changed over those N days
+    var pressure: Double? = nil  // PRESSURE = correlation (−1…+1) of the orange line with the close over those N days; 0 when the close moved sideways
     var lineGrow: Double? = nil  // LINE_GROW = smooth line ÷ smooth line[N] (N = setting: 10, 20, 30 … trading days)
     /// HI_RATIO = blue highest ÷ orange line (e.g. smooth QTY): 1.00 = the line is at its highest, 2.00 = half of it
     var hiRatio: Double? { guard let h = dHigh, let l = dLine, l > 0 else { return nil }; return h / l }
@@ -680,6 +681,7 @@ struct DeliveryColumns {
             c.lineSteps = Double(((e - sN + 1)...e).filter { line[$0] > line[$0 - 1] }.count)
             c.lineClimb = (line[e] / line[e - sN] - 1) * 100
         }
+        c.pressure = Del2.pressure(line: line, close: s.close, end: e, n: sN)
         guard extras else { c.seriesCode = i < s.seriesCode.count ? s.seriesCode[i] : ""; return c }
         let zr = Steep.zAndPRank(s, at: i)
         c.steepZ = zr.z.map { ($0 * 100).rounded() / 100 }; c.zPRank = zr.pr; c.zDays = zr.days
@@ -819,6 +821,7 @@ struct DeliveryColumns {
         case "HI_CLIMB": return hiClimb
         case "LINE_STEPS": return lineSteps
         case "LINE_CLIMB": return lineClimb
+        case "PRESSURE": return pressure
         case let x where x.hasPrefix("LINE_GROW_"): return Int(x.dropFirst(10)).flatMap { lineGrows[$0] }
         case "STEEP_Z": return steepZ
         case "Z_PRANK": return zPRank
@@ -830,7 +833,7 @@ struct DeliveryColumns {
     static let plainNames: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "HI/T3", "DAYS_DELSMA",
         "DELSMAC", "DEL2", "DEL2C", "HI_CHG", "HI_CHG_DAYS", "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66",
         "DELIV_PRANK", "DELIV_PCT", "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW",
-        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB"]
+        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE"]
 
     static func percentRank(_ x: [Double], length: Int, at i: Int? = nil) -> Double? {
         let i = i ?? x.count - 1
@@ -1226,6 +1229,25 @@ enum Del2 {
     /// LINE_GROW's N: compare the orange line (smooth QTY …) with its value this many trading days earlier.
     /// HI_STEPS / HI_CLIMB look-back (trading days).
     static var hiStepsN: Int { max(1, UserDefaults.standard.object(forKey: "hi.stepsN") as? Int ?? 22) }
+    /// PRESSURE's sideways band: the close moving less than this % over N days counts as sideways (PRESSURE 0).
+    static var pressureBand: Double { UserDefaults.standard.object(forKey: "pressure.band") as? Double ?? 2 }
+
+    /// PRESSURE on bar `e`: Pearson correlation of the orange line with the close over the last n + 1 bars
+    /// (+1 = both rising together, −1 = line up while the close falls); 0 when the close moved less than the band.
+    static func pressure(line: [Double], close: [Double], end e: Int, n: Int, band: Double = Del2.pressureBand) -> Double? {
+        guard e - n >= 0, e < line.count, e < close.count, close[e - n] > 0 else { return nil }
+        if abs(close[e] / close[e - n] - 1) * 100 < band { return 0 }
+        let xs = Array(line[(e - n)...e]), ys = Array(close[(e - n)...e])
+        let mx = xs.reduce(0, +) / Double(xs.count), my = ys.reduce(0, +) / Double(ys.count)
+        var sxy = 0.0, sxx = 0.0, syy = 0.0
+        for k in xs.indices {
+            let dx = xs[k] - mx, dy = ys[k] - my
+            sxy += dx * dy; sxx += dx * dx; syy += dy * dy
+        }
+        guard sxx > 0, syy > 0 else { return 0 }
+        return sxy / (sxx * syy).squareRoot()
+    }
+
     static var lineGrowN: Int { max(1, UserDefaults.standard.object(forKey: "line.growN") as? Int ?? 10) }
     /// The legend's LINE_GROW look-backs: the column's N plus up to two more (0 = off).
     static var lineGrowLegendNs: [Int] {
