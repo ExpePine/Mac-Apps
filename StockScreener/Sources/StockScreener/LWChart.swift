@@ -318,6 +318,7 @@ struct LWChartData: Encodable {
             let sN = Del2.hiStepsN
             let hl = DeliverySignal.highest(gl, length: DeliveryColumns.length, full: DeliveryColumns.full)
             let lss = Del2.lineStepsSeries(gl, n: sN)
+            let pcs = Del2.changeSeries(s.close, n: sN), lcs = Del2.changeSeries(gl, n: sN)
             for e in gl.indices where e >= sN && e < s.days.count {
                 var parts: [String] = []
                 if let a = hl[e - sN], a > 0, let b = hl[e] {
@@ -330,6 +331,8 @@ struct LWChartData: Encodable {
                 }
                 if let p = Del2.pressure(line: gl, close: s.close, end: e, n: sN) { parts.append(String(format: "PRESSURE %+.2f", p)) }
                 if let r = DeliveryColumns.percentRank(lss, length: 300, at: e) { parts.append(String(format: "LINE_STEPS_PRANK %.0f", r)) }
+                if e < pcs.count, let p = DeliveryColumns.percentRank(pcs, length: 300, at: e),
+                   let l = DeliveryColumns.percentRank(lcs, length: 300, at: e), l > 0 { parts.append(String(format: "PRICE_LINE_PR %.2f", p / l)) }
                 if !parts.isEmpty { d.trend[s.days[e]] = "\(sN)d: " + parts.joined(separator: " · ") }
             }
             let hc = Del2.hiChangeSeries(s)
@@ -1212,7 +1215,7 @@ struct ChartStyle: Codable, Equatable {
         ("w:Z_PRANK", "W_Z_PRANK", "#CE93D8"), ("w:DEAL_PRANK", "W_DEAL_PRANK", "#CE93D8"),
         ("hichg", "HI_CHG % + days since a step up above the HI_CHG_DAYS setting", "#FFD54F"),
         ("linegrow", "LINE_GROW: smooth line ÷ smooth line N days ago (N in the LINE_GROW column's ▼)", "#FFAB40"),
-        ("trend", "HI_STEPS · HI_CLIMB · LINE_STEPS · LINE_CLIMB · PRESSURE · LINE_STEPS_PRANK (N in those columns' ▼)", "#69F0AE"),
+        ("trend", "HI_STEPS · HI_CLIMB · LINE_STEPS · LINE_CLIMB · PRESSURE · LINE_STEPS_PRANK · PRICE_LINE_PR (N in those columns' ▼)", "#69F0AE"),
         ("dayvals", "today's daily values (monthly chart)", "#80CBC4"),
         ("metric", "Delivery (smooth QTY)", "#FF9800"), ("highest", "highest", "#2962FF"), ("sma22", "sma22", "#00BCD4"),
         ("sma66", "sma66", "#E91E63"), ("percentrank", "percentrank", "#90CAF9"), ("delsmac", "DELSMAC", "#00E676"),
