@@ -602,6 +602,8 @@ struct DeliveryColumns {
     var hiClimb: Double? = nil   // HI_CLIMB = % the blue highest changed over those N days
     var lineSteps: Double? = nil // LINE_STEPS = days the orange line (smooth QTY …) rose in those N days
     var lineClimb: Double? = nil // LINE_CLIMB = % the orange line changed over those N days
+    var lineClimbPR: Double? = nil  // LINE_CLIMB_PRANK = ta.percentrank(LINE_CLIMB, 300)
+    var priceChgPR: Double? = nil   // PRICE_CHANGE_PRANK = ta.percentrank(PRICE_CHANGE, 300)
     var priceLinePR: Double? = nil // PRICE_LINE_PR = ta.percentrank(PRICE_CHANGE,300) / ta.percentrank(LINE_CHANGE,300), both % over N
     var lineStepsPR: Double? = nil // LINE_STEPS_PRANK = ta.percentrank(LINE_STEPS, 300)
     var pressure: Double? = nil  // PRESSURE = correlation (−1…+1) of the orange line with the close over those N days; 0 when the close moved sideways
@@ -685,7 +687,9 @@ struct DeliveryColumns {
         }
         c.pressure = Del2.pressure(line: line, close: s.close, end: e, n: sN)
         c.lineStepsPR = DeliveryColumns.percentRank(Del2.lineStepsSeries(line, n: sN), length: 300)
-        c.priceLinePR = Del2.priceLinePR(line: line, close: s.close, end: e, n: sN)
+        c.priceChgPR = DeliveryColumns.percentRank(Del2.changeSeries(Array(s.close.prefix(e + 1)), n: sN), length: 300)
+        c.lineClimbPR = DeliveryColumns.percentRank(Del2.changeSeries(line, n: sN), length: 300)
+        if let p = c.priceChgPR, let l = c.lineClimbPR, l > 0, e < s.close.count { c.priceLinePR = p / l }
         guard extras else { c.seriesCode = i < s.seriesCode.count ? s.seriesCode[i] : ""; return c }
         let zr = Steep.zAndPRank(s, at: i)
         c.steepZ = zr.z.map { ($0 * 100).rounded() / 100 }; c.zPRank = zr.pr; c.zDays = zr.days
@@ -828,6 +832,8 @@ struct DeliveryColumns {
         case "PRESSURE": return pressure
         case "LINE_STEPS_PRANK": return lineStepsPR
         case "PRICE_LINE_PR": return priceLinePR
+        case "LINE_CLIMB_PRANK": return lineClimbPR
+        case "PRICE_CHANGE_PRANK": return priceChgPR
         case let x where x.hasPrefix("LINE_GROW_"): return Int(x.dropFirst(10)).flatMap { lineGrows[$0] }
         case "STEEP_Z": return steepZ
         case "Z_PRANK": return zPRank
@@ -839,7 +845,7 @@ struct DeliveryColumns {
     static let plainNames: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "HI/T3", "DAYS_DELSMA",
         "DELSMAC", "DEL2", "DEL2C", "HI_CHG", "HI_CHG_DAYS", "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66",
         "DELIV_PRANK", "DELIV_PCT", "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW",
-        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK", "PRICE_LINE_PR"]
+        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK", "PRICE_LINE_PR", "LINE_CLIMB_PRANK", "PRICE_CHANGE_PRANK"]
 
     static func percentRank(_ x: [Double], length: Int, at i: Int? = nil) -> Double? {
         let i = i ?? x.count - 1
@@ -1249,15 +1255,6 @@ enum Del2 {
     /// % change over n bars on every bar (0 where it can't be worked out).
     static func changeSeries(_ x: [Double], n: Int) -> [Double] {
         x.indices.map { k in k >= n && x[k - n] > 0 ? (x[k] / x[k - n] - 1) * 100 : 0 }
-    }
-
-    /// ta.percentrank(PRICE_CHANGE, 300) / ta.percentrank(LINE_CHANGE, 300) on bar e (changes over n bars).
-    static func priceLinePR(line: [Double], close: [Double], end e: Int, n: Int) -> Double? {
-        guard e < line.count, e < close.count,
-              let p = DeliveryColumns.percentRank(changeSeries(Array(close.prefix(e + 1)), n: n), length: 300),
-              let l = DeliveryColumns.percentRank(changeSeries(Array(line.prefix(e + 1)), n: n), length: 300),
-              l > 0 else { return nil }
-        return p / l
     }
 
     /// PRESSURE's sideways band: the close moving less than this % over N days counts as sideways (PRESSURE 0).

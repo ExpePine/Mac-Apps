@@ -277,9 +277,9 @@ final class ScreenerViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedPR")
                 if !self.settings.filterColumns.contains("PRESSURE") { self.settings.filterColumns.append("PRESSURE") }
             }
-            if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedLSP2") {
-                UserDefaults.standard.set(true, forKey: "deliv.colsAddedLSP2")
-                for n in ["LINE_STEPS_PRANK", "PRICE_LINE_PR"] where !self.settings.filterColumns.contains(n) { self.settings.filterColumns.append(n) }
+            if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedLSP3") {
+                UserDefaults.standard.set(true, forKey: "deliv.colsAddedLSP3")
+                for n in ["LINE_STEPS_PRANK", "PRICE_LINE_PR", "LINE_CLIMB_PRANK", "PRICE_CHANGE_PRANK"] where !self.settings.filterColumns.contains(n) { self.settings.filterColumns.append(n) }
             }
             if !self.settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "deliv.colsAddedHS") {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAddedHS")
@@ -593,9 +593,9 @@ final class ScreenerViewModel: ObservableObject {
             cells.append(f(hcd, "%.0f"))
             let dn: Double? = c.map { ($0.dealBuy ?? 0) - ($0.dealSell ?? 0) }
             let dsz: Double? = c.map { ($0.dealBuy ?? 0) + ($0.dealSell ?? 0) }
-            let more: [Double?] = [c?.dLine, c?.dHigh, c?.dSma22, c?.dSma66, c?.dPrank, c?.delivPct, c?.dealBuy, c?.dealSell, dn, dsz, c?.hiRatio, c?.lineGrow, c?.hiSteps, c?.hiClimb, c?.lineSteps, c?.lineClimb, c?.pressure, c?.lineStepsPR, c?.priceLinePR]
+            let more: [Double?] = [c?.dLine, c?.dHigh, c?.dSma22, c?.dSma66, c?.dPrank, c?.delivPct, c?.dealBuy, c?.dealSell, dn, dsz, c?.hiRatio, c?.lineGrow, c?.hiSteps, c?.hiClimb, c?.lineSteps, c?.lineClimb, c?.pressure, c?.lineStepsPR, c?.priceLinePR, c?.lineClimbPR, c?.priceChgPR]
                 + DeliveryColumns.lineGrowNs.map { c?.lineGrows[$0] }
-            let fmts = ["%.2f", "%.2f", "%.2f", "%.2f", "%.1f", "%.0f", "%.2f", "%.2f", "%.2f", "%.2f", "%.2f", "%.2f", "%.0f", "%.1f", "%.0f", "%.1f", "%.2f", "%.1f", "%.2f"] + DeliveryColumns.lineGrowNs.map { _ in "%.2f" }
+            let fmts = ["%.2f", "%.2f", "%.2f", "%.2f", "%.1f", "%.0f", "%.2f", "%.2f", "%.2f", "%.2f", "%.2f", "%.2f", "%.0f", "%.1f", "%.0f", "%.1f", "%.2f", "%.1f", "%.2f", "%.1f", "%.1f"] + DeliveryColumns.lineGrowNs.map { _ in "%.2f" }
             for (k, v) in more.enumerated() { cells.append(f(v, fmts[k])) }
             var nums: [Double?] = row.numbers
             nums += [d, sf, pr, jp, ms, sk, t3]
@@ -607,7 +607,7 @@ final class ScreenerViewModel: ObservableObject {
         extra += d2Names
         extra += [serName, dpName, szName, zpName, zdName, nm("HI_CHG"), nm("HI_CHG_DAYS")]
         for n in ["DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66", "DELIV_PRANK", "DELIV_PCT",
-                  "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK", "PRICE_LINE_PR"] { extra.append(nm(n)) }
+                  "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK", "PRICE_LINE_PR", "LINE_CLIMB_PRANK", "PRICE_CHANGE_PRANK"] { extra.append(nm(n)) }
         for n in DeliveryColumns.lineGrowNs { extra.append(nm("LINE_GROW_\(n)")) }
         // monthly / weekly versions: M_ / W_ + each column = its value at the end of the last completed month / week
         let mExtra = ["M_", "W_"].flatMap { p in extra.map { e -> String in
