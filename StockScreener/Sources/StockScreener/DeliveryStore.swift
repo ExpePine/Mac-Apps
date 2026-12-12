@@ -602,6 +602,7 @@ struct DeliveryColumns {
     var hiClimb: Double? = nil   // HI_CLIMB = % the blue highest changed over those N days
     var lineSteps: Double? = nil // LINE_STEPS = days the orange line (smooth QTY …) rose in those N days
     var lineClimb: Double? = nil // LINE_CLIMB = % the orange line changed over those N days
+    var lineStepsPR: Double? = nil // LINE_STEPS_PRANK = ta.percentrank(LINE_STEPS, 300)
     var pressure: Double? = nil  // PRESSURE = correlation (−1…+1) of the orange line with the close over those N days; 0 when the close moved sideways
     var lineGrow: Double? = nil  // LINE_GROW = smooth line ÷ smooth line[N] (N = setting: 10, 20, 30 … trading days)
     /// HI_RATIO = blue highest ÷ orange line (e.g. smooth QTY): 1.00 = the line is at its highest, 2.00 = half of it
@@ -682,6 +683,7 @@ struct DeliveryColumns {
             c.lineClimb = (line[e] / line[e - sN] - 1) * 100
         }
         c.pressure = Del2.pressure(line: line, close: s.close, end: e, n: sN)
+        c.lineStepsPR = DeliveryColumns.percentRank(Del2.lineStepsSeries(line, n: sN), length: 300)
         guard extras else { c.seriesCode = i < s.seriesCode.count ? s.seriesCode[i] : ""; return c }
         let zr = Steep.zAndPRank(s, at: i)
         c.steepZ = zr.z.map { ($0 * 100).rounded() / 100 }; c.zPRank = zr.pr; c.zDays = zr.days
@@ -822,6 +824,7 @@ struct DeliveryColumns {
         case "LINE_STEPS": return lineSteps
         case "LINE_CLIMB": return lineClimb
         case "PRESSURE": return pressure
+        case "LINE_STEPS_PRANK": return lineStepsPR
         case let x where x.hasPrefix("LINE_GROW_"): return Int(x.dropFirst(10)).flatMap { lineGrows[$0] }
         case "STEEP_Z": return steepZ
         case "Z_PRANK": return zPRank
@@ -833,7 +836,7 @@ struct DeliveryColumns {
     static let plainNames: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "HI/T3", "DAYS_DELSMA",
         "DELSMAC", "DEL2", "DEL2C", "HI_CHG", "HI_CHG_DAYS", "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66",
         "DELIV_PRANK", "DELIV_PCT", "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW",
-        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE"]
+        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK"]
 
     static func percentRank(_ x: [Double], length: Int, at i: Int? = nil) -> Double? {
         let i = i ?? x.count - 1
@@ -1229,6 +1232,17 @@ enum Del2 {
     /// LINE_GROW's N: compare the orange line (smooth QTY …) with its value this many trading days earlier.
     /// HI_STEPS / HI_CLIMB look-back (trading days).
     static var hiStepsN: Int { max(1, UserDefaults.standard.object(forKey: "hi.stepsN") as? Int ?? 22) }
+    /// LINE_STEPS on every bar (days the line rose in the n bars up to it); 0 before there are n bars.
+    static func lineStepsSeries(_ line: [Double], n: Int) -> [Double] {
+        var out = [Double](repeating: 0, count: line.count), run = 0
+        for k in line.indices {
+            if k >= 1 && line[k] > line[k - 1] { run += 1 }
+            if k - n >= 1 && line[k - n] > line[k - n - 1] { run -= 1 }
+            out[k] = Double(run)
+        }
+        return out
+    }
+
     /// PRESSURE's sideways band: the close moving less than this % over N days counts as sideways (PRESSURE 0).
     static var pressureBand: Double { UserDefaults.standard.object(forKey: "pressure.band") as? Double ?? 2 }
 
