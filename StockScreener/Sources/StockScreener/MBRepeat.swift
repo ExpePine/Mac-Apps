@@ -1,0 +1,167 @@
+import SwiftUI
+import Charts
+
+/// Multibaggers → Repeat test: is one condition (e.g. LINE_GREEN = 1) true in the N trading days up to each
+/// multibagger's chart-centre day? How many had it at least once, on how many of those days, and how that compares
+/// with an ordinary stock-day.
+struct MBRepeatResult: Codable, Identifiable {
+    var id = UUID()
+    let formula: String
+    let days: Int
+    let judged: Int          // multibaggers with data in the window
+    let hadIt: Int           // true at least once
+    let avgDays: Double      // average days true (of `days`)
+    let mbShare: Double      // share of multibagger stock-days true
+    let baseShare: Double?   // share of all stock-days true (sample of days)
+    var hist: [Int] = []     // multibaggers by number of days true (index = days)
+    var perEvent: [String: Int] = [:]  // "SYM|month" → days true
+    var lift: Double? { baseShare.flatMap { $0 > 0 ? mbShare / $0 : nil } }
+}
+
+@MainActor final class MBRepeatCenter: ObservableObject {
+    static let shared = MBRepeatCenter()
+    @Published var results: [MBRepeatResult] = []
+    @Published var running = false
+    @Published var progress = 0.0
+    private var task: Task<Void, Never>?
+
+    init() {
+        if let d = UserDefaults.standard.data(forKey: "mb.repeat.results"),
+           let r = try? JSONDecoder().decode([MBRepeatResult].self, from: d) { results = r }
+    }
+    private func save() {
+        if let d = try? JSONEncoder().encode(Array(results.prefix(40))) { UserDefaults.standard.set(d, forKey: "mb.repeat.results") }
+    }
+    func remove(_ r: MBRepeatResult) { results.removeAll { $0.id == r.id }; save() }
+
+    func run(_ formula: String, n: Int, events: [MBEvent], center: MBCenter, vm: ScreenerViewModel) {
+        task?.cancel()
+        guard let label = vm.labelIndex, !events.isEmpty else { return }
+        let current = vm.table
+        let cols = FormulaDaysCenter.columns(of: .formula(formula), headers: current.headers)
+        let delCols = cols.filter { ScreenerViewModel.isDeliveryColumn($0) }
+        let delOnly = cols.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) }
+        let stored = Set(HistoryStore.days())
+        let axis = Array(stored.union(DeliveryCenter.shared.book.days)).sorted()
+        let idx = Dictionary(axis.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        // each multibagger's window: the n trading days ending on its centre day
+        var windows: [MBEvent.ID: [String]] = [:]
+        var need: [String: Set<String>] = [:]          // day → symbols to check
+        for e in events {
+            let d = e.day(for: center)
+            guard let k = idx[d] ?? axis.lastIndex(where: { $0 <= d }) else { continue }
+            let w = Array(axis[max(0, k - n + 1)...k])
+            windows[e.id] = w
+            for day in w { need[day, default: []].insert(e.symbol) }
+        }
+        let days = need.keys.sorted()
+        let step = max(1, days.count / 15)               // ~15 days for the ordinary-stock-day baseline
+        running = true; progress = 0
+        task = Task { @MainActor in
+            var trueOn: [String: Set<String>] = [:]      // day → symbols true; missing day = no data
+            var baseT = 0, baseN = 0
+            for (k, d) in days.enumerated() {
+                if Task.isCancelled { break }
+                var t: SheetTable?
+                if delOnly { t = current }
+                else if stored.contains(d) {
+                    t = await Task.detached(priority: .userInitiated) { HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) } }.value
+                }
+                guard let full = t else { continue }
+                let baseline = k % step == 0
+                let syms = need[d] ?? []
+                var sub = baseline ? full : SheetTable(headers: full.headers, rows: full.rows.filter {
+                    syms.contains($0.text(label).trimmingCharacters(in: .whitespaces).uppercased()) }, originalHeaders: full.originalHeaders)
+                if !delCols.isEmpty { sub = vm.withDeliveryValues(sub, asOf: d, only: delCols) }
+                guard let p = try? Formula.compile(formula, table: sub).predicate else { running = false; return }
+                var on = Set<String>()
+                for r in sub.rows where p(r) { on.insert(r.text(label).trimmingCharacters(in: .whitespaces).uppercased()) }
+                if baseline { baseT += on.count; baseN += sub.rows.count }
+                trueOn[d] = on.intersection(syms)
+                progress = Double(k + 1) / Double(days.count)
+                if k % 4 == 0 { await Task.yield() }
+            }
+            var judged = 0, had = 0, sumDays = 0, mbT = 0, mbN = 0
+            var hist = [Int](repeating: 0, count: n + 1), per: [String: Int] = [:]
+            for e in events {
+                guard let w = windows[e.id] else { continue }
+                let known = w.filter { trueOn[$0] != nil }
+                guard !known.isEmpty else { continue }
+                let c = known.filter { trueOn[$0]?.contains(e.symbol) == true }.count
+                judged += 1; sumDays += c; mbT += c; mbN += known.count
+                if c > 0 { had += 1 }
+                hist[min(c, n)] += 1
+                per[e.id] = c
+            }
+            if !Task.isCancelled {
+                results.insert(MBRepeatResult(formula: formula, days: n, judged: judged, hadIt: had,
+                                              avgDays: judged > 0 ? Double(sumDays) / Double(judged) : 0,
+                                              mbShare: mbN > 0 ? Double(mbT) / Double(mbN) : 0,
+                                              baseShare: baseN > 0 ? Double(baseT) / Double(baseN) : nil,
+                                              hist: hist, perEvent: per), at: 0)
+                save()
+            }
+            running = false
+        }
+    }
+}
+
+struct MBRepeatView: View {
+    @EnvironmentObject var vm: ScreenerViewModel
+    @ObservedObject private var c = MBRepeatCenter.shared
+    let events: [MBEvent]
+    let center: MBCenter
+    @AppStorage("mb.repeat.formula") private var formula = "LINE_GREEN = 1"
+    @AppStorage("mb.repeat.days") private var n = 22
+    @State private var picked: MBRepeatResult.ID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Repeat test · \(events.count) multibaggers shown").font(.headline)
+            HStack {
+                FormulaField(columns: vm.table.headers, placeholder: "LINE_GREEN = 1", text: $formula, onSubmit: run)
+                    .frame(minWidth: 260)
+                Text("in the")
+                Picker("", selection: $n) { ForEach([5, 10, 22, 44, 66], id: \.self) { Text("\($0)").tag($0) } }.labelsHidden().fixedSize()
+                Stepper("", value: $n, in: 1...250).labelsHidden()
+                Text("days up to “\(center.rawValue)”")
+                Button(c.running ? "Testing…" : "Test", action: run).keyboardShortcut(.defaultAction).disabled(c.running || events.isEmpty)
+                if c.running { ProgressView(value: c.progress).frame(width: 80) }
+            }
+            .font(.caption)
+            Text("Had it = true on at least one of those days · Avg days = how many of them it was true · × usual = how much more often it's true on a multibagger's days than on an ordinary stock-day")
+                .font(.caption2).foregroundStyle(.secondary)
+            Table(c.results, selection: $picked) {
+                TableColumn("Condition") { r in Text(r.formula).font(.caption.monospaced()) }
+                TableColumn("Days") { r in Text("\(r.days)") }.width(40)
+                TableColumn("Had it") { r in Text(r.judged > 0 ? "\(r.hadIt)/\(r.judged) · \(Int((Double(r.hadIt) / Double(r.judged) * 100).rounded()))%" : "—") }.width(110)
+                TableColumn("Avg days") { r in Text(String(format: "%.1f", r.avgDays)) }.width(60)
+                TableColumn("× usual") { r in
+                    Text(r.lift.map { String(format: "%.1f×", $0) } ?? "—").foregroundStyle((r.lift ?? 0) >= 1.5 ? .green : .primary)
+                }.width(60)
+            }
+            .frame(minHeight: 140)
+            .contextMenu(forSelectionType: MBRepeatResult.ID.self) { ids in
+                Button("Delete") { for id in ids { if let r = c.results.first(where: { $0.id == id }) { c.remove(r) } } }
+                Button("Use this condition") { if let r = c.results.first(where: { ids.contains($0.id) }) { formula = r.formula; n = r.days } }
+            }
+            if let r = c.results.first(where: { $0.id == picked }) ?? c.results.first, r.hist.count > 1 {
+                Text("Multibaggers by days true · \(r.formula) in \(r.days) days").font(.caption.bold())
+                Chart {
+                    ForEach(Array(r.hist.enumerated()), id: \.offset) { i, v in
+                        BarMark(x: .value("Days true", i), y: .value("Multibaggers", v)).foregroundStyle(i == 0 ? Color.red.opacity(0.7) : Color.green.opacity(0.7))
+                    }
+                }
+                .frame(height: 110)
+            }
+        }
+        .padding(12)
+        .frame(minWidth: 720, minHeight: 380)
+    }
+
+    private func run() {
+        let f = formula.trimmingCharacters(in: .whitespaces)
+        guard !f.isEmpty else { return }
+        c.run(f, n: n, events: events, center: center, vm: vm)
+    }
+}

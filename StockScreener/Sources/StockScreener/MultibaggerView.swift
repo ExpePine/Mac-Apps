@@ -16,6 +16,7 @@ struct MultibaggerView: View {
 
     @State private var month: String?          // nil = all months
     @State private var showF = false
+    @State private var showRepeat = false
     @AppStorage("mb.fOn") private var fOn = false
     @ObservedObject private var mbf = MBFilterCenter.shared
     @State private var selection: MBEvent.ID?
@@ -107,6 +108,15 @@ struct MultibaggerView: View {
                 Button { showF.toggle() } label: { Image(systemName: "slider.horizontal.3") }
                     .help("Full F panel: pick values from the selected stock, AND / OR editor, saved combinations")
                     .popover(isPresented: $showF, arrowEdge: .bottom) { MBFPanel(event: scoped.first { $0.id == selection }, on: $fOn).environmentObject(vm) }
+                Button { showRepeat = true } label: { Label("Repeat test", systemImage: "repeat") }
+                    .help("Was one condition (e.g. LINE_GREEN = 1) true in the N days before these multibaggers — and how often vs an ordinary stock?")
+                    .disabled(shown.isEmpty)
+                    .sheet(isPresented: $showRepeat) {
+                        VStack(spacing: 0) {
+                            MBRepeatView(events: shown, center: MBCenter(rawValue: centerRaw) ?? .start).environmentObject(vm)
+                            HStack { Spacer(); Button("Done") { showRepeat = false } }.padding([.horizontal, .bottom], 12)
+                        }
+                    }
                 Spacer()
                 if let s = mb.status { Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 Menu {
