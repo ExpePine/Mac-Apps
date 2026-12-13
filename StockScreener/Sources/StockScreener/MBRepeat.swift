@@ -23,6 +23,7 @@ struct MBRepeatResult: Codable, Identifiable {
     @Published var results: [MBRepeatResult] = []
     @Published var running = false
     @Published var progress = 0.0
+    @Published var message: String?
     private var task: Task<Void, Never>?
 
     init() {
@@ -36,8 +37,12 @@ struct MBRepeatResult: Codable, Identifiable {
 
     func run(_ formula: String, n: Int, events: [MBEvent], center: MBCenter, vm: ScreenerViewModel) {
         task?.cancel()
-        guard let label = vm.labelIndex, !events.isEmpty else { return }
+        message = nil
+        guard let label = vm.labelIndex else { message = "No symbol column in the sheet."; return }
+        guard !events.isEmpty else { message = "No multibaggers shown."; return }
         let current = vm.table
+        do { _ = try Formula.compile(formula, table: vm.withDeliveryValues(SheetTable(headers: current.headers, rows: Array(current.rows.prefix(1)), originalHeaders: current.originalHeaders), asOf: HistoryStore.dayKey(vm.dataDay(of: current)))) }
+        catch { message = "Can't read the condition: \(error)"; return }
         let cols = FormulaDaysCenter.columns(of: .formula(formula), headers: current.headers)
         let delCols = cols.filter { ScreenerViewModel.isDeliveryColumn($0) }
         let delOnly = cols.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) }
@@ -73,7 +78,7 @@ struct MBRepeatResult: Codable, Identifiable {
                 var sub = baseline ? full : SheetTable(headers: full.headers, rows: full.rows.filter {
                     syms.contains($0.text(label).trimmingCharacters(in: .whitespaces).uppercased()) }, originalHeaders: full.originalHeaders)
                 if !delCols.isEmpty { sub = vm.withDeliveryValues(sub, asOf: d, only: delCols) }
-                guard let p = try? Formula.compile(formula, table: sub).predicate else { running = false; return }
+                guard let p = try? Formula.compile(formula, table: sub).predicate else { continue }
                 var on = Set<String>()
                 for r in sub.rows where p(r) { on.insert(r.text(label).trimmingCharacters(in: .whitespaces).uppercased()) }
                 if baseline { baseT += on.count; baseN += sub.rows.count }
@@ -83,6 +88,9 @@ struct MBRepeatResult: Codable, Identifiable {
             }
             var judged = 0, had = 0, sumDays = 0, mbT = 0, mbN = 0
             var hist = [Int](repeating: 0, count: n + 1), per: [String: Int] = [:]
+            if trueOn.isEmpty && !Task.isCancelled {
+                message = delOnly ? "No NSE delivery data for those days." : "No saved sheet on those days — a condition with sheet columns needs one. Try NSE delivery columns only."
+            }
             for e in events {
                 guard let w = windows[e.id] else { continue }
                 let known = w.filter { trueOn[$0] != nil }
@@ -129,6 +137,7 @@ struct MBRepeatView: View {
                 if c.running { ProgressView(value: c.progress).frame(width: 80) }
             }
             .font(.caption)
+            if let m = c.message { Text(m).font(.caption).foregroundStyle(.red) }
             Text("Had it = true on at least one of those days · Avg days = how many of them it was true · × usual = how much more often it's true on a multibagger's days than on an ordinary stock-day")
                 .font(.caption2).foregroundStyle(.secondary)
             Table(c.results, selection: $picked) {
