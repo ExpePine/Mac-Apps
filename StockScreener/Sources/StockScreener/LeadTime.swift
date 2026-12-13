@@ -95,7 +95,11 @@ import SwiftUI
                 while i < cl.count - 1 {
                     if cl[i] > 0, ds[i] >= first {
                         let hi = cl[(i + 1)...min(cl.count - 1, i + within)].max() ?? 0
-                        if hi / cl[i] - 1 >= gain / 100 { starts.append(i); i += within; continue }
+                        if hi / cl[i] - 1 >= gain / 100 {
+                            // the move starts on its Day at 0% (just before the rise), not the first day that could reach it
+                            let c = ((i + 1)...min(cl.count - 1, i + within)).first { cl[$0] / cl[i] - 1 >= gain / 100 } ?? i + 1
+                            starts.append(ZeroDay.index(cl, base: i, cross: c)); i += within; continue
+                        }
                     }
                     i += 1
                 }
@@ -303,7 +307,11 @@ struct LeadTimeView: View {
             while i < cl.count - 1 {
                 if cl[i] > 0, ds[i] >= first {
                     let hi = cl[(i + 1)...min(cl.count - 1, i + within)].max() ?? 0
-                    if hi / cl[i] - 1 >= gain / 100 { starts.append(i); i += within; continue }
+                    if hi / cl[i] - 1 >= gain / 100 {
+                            // the move starts on its Day at 0% (just before the rise), not the first day that could reach it
+                            let c = ((i + 1)...min(cl.count - 1, i + within)).first { cl[$0] / cl[i] - 1 >= gain / 100 } ?? i + 1
+                            starts.append(ZeroDay.index(cl, base: i, cross: c)); i += within; continue
+                        }
                 }
                 i += 1
             }

@@ -39,13 +39,13 @@ enum ChartCentre {
         }
         return c == .multibaggers ? .mb : .last
     }
-    static func mbCenter(_ c: ChartContext) -> MBCenter { MBCenter(rawValue: UserDefaults.standard.string(forKey: mbKey(c)) ?? "") ?? .start }
+    static func mbCenter(_ c: ChartContext) -> MBCenter { MBCenter(rawValue: UserDefaults.standard.string(forKey: mbKey(c)) ?? "") ?? .zero }
     @MainActor static func column(_ c: ChartContext, _ vm: ScreenerViewModel) -> String {
         let s = UserDefaults.standard.string(forKey: columnKey(c)) ?? ""
         return s.isEmpty ? vm.settings.triggerColumn : s
     }
     static func shortMB(_ c: MBCenter) -> String {
-        switch c { case .start: return "start"; case .cross: return "cross day"; case .peak: return "peak"; case .end: return "end" }
+        switch c { case .zero: return "day at 0%"; case .start: return "start"; case .cross: return "cross day"; case .peak: return "peak"; case .end: return "end" }
     }
     @MainActor static func title(_ c: ChartContext, _ vm: ScreenerViewModel) -> String {
         switch kind(c) {
@@ -106,7 +106,7 @@ struct ChartCentreMenu: View {
         self.context = context
         _kind = AppStorage(wrappedValue: "", ChartCentre.kindKey(context))
         _column = AppStorage(wrappedValue: "", ChartCentre.columnKey(context))
-        _mb = AppStorage(wrappedValue: MBCenter.start.rawValue, ChartCentre.mbKey(context))
+        _mb = AppStorage(wrappedValue: MBCenter.zero.rawValue, ChartCentre.mbKey(context))
     }
 
     var body: some View {

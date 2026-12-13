@@ -7,7 +7,7 @@ import Charts
 struct MBRepeatResult: Codable, Identifiable {
     var id = UUID()
     let formula: String
-    let days: Int
+    let days: Int            // 0 = the climb: Day at 0% → day it crossed the threshold
     let judged: Int          // multibaggers with data in the window
     let hadIt: Int           // true at least once
     let avgDays: Double      // average days true (of `days`)
@@ -35,7 +35,7 @@ struct MBRepeatResult: Codable, Identifiable {
     }
     func remove(_ r: MBRepeatResult) { results.removeAll { $0.id == r.id }; save() }
 
-    func run(_ formula: String, n: Int, events: [MBEvent], center: MBCenter, vm: ScreenerViewModel) {
+    func run(_ formula: String, n: Int, climb: Bool, events: [MBEvent], center: MBCenter, vm: ScreenerViewModel) {
         task?.cancel()
         message = nil
         guard let label = vm.labelIndex else { message = "No symbol column in the sheet."; return }
@@ -49,13 +49,19 @@ struct MBRepeatResult: Codable, Identifiable {
         let stored = Set(HistoryStore.days())
         let axis = Array(stored.union(DeliveryCenter.shared.book.days)).sorted()
         let idx = Dictionary(axis.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        // each multibagger's window: the n trading days ending on its centre day
+        // each multibagger's window: its climb (Day at 0% → cross day), or the n trading days ending on its centre day
         var windows: [MBEvent.ID: [String]] = [:]
         var need: [String: Set<String>] = [:]          // day → symbols to check
+        func at(_ d: String) -> Int? { idx[d] ?? axis.lastIndex(where: { $0 <= d }) }
         for e in events {
-            let d = e.day(for: center)
-            guard let k = idx[d] ?? axis.lastIndex(where: { $0 <= d }) else { continue }
-            let w = Array(axis[max(0, k - n + 1)...k])
+            let w: [String]
+            if climb {
+                guard let a = at(e.day(for: .zero)), let b = at(e.crossDay), a <= b else { continue }
+                w = Array(axis[a...b])
+            } else {
+                guard let k = at(e.day(for: center)) else { continue }
+                w = Array(axis[max(0, k - n + 1)...k])
+            }
             windows[e.id] = w
             for day in w { need[day, default: []].insert(e.symbol) }
         }
@@ -87,7 +93,8 @@ struct MBRepeatResult: Codable, Identifiable {
                 if k % 4 == 0 { await Task.yield() }
             }
             var judged = 0, had = 0, sumDays = 0, mbT = 0, mbN = 0
-            var hist = [Int](repeating: 0, count: n + 1), per: [String: Int] = [:]
+            let maxLen = windows.values.map(\.count).max() ?? n
+            var hist = [Int](repeating: 0, count: maxLen + 1), per: [String: Int] = [:]
             if trueOn.isEmpty && !Task.isCancelled {
                 message = delOnly ? "No NSE delivery data for those days." : "No saved sheet on those days — a condition with sheet columns needs one. Try NSE delivery columns only."
             }
@@ -98,11 +105,11 @@ struct MBRepeatResult: Codable, Identifiable {
                 let c = known.filter { trueOn[$0]?.contains(e.symbol) == true }.count
                 judged += 1; sumDays += c; mbT += c; mbN += known.count
                 if c > 0 { had += 1 }
-                hist[min(c, n)] += 1
+                hist[min(c, maxLen)] += 1
                 per[e.id] = c
             }
             if !Task.isCancelled {
-                results.insert(MBRepeatResult(formula: formula, days: n, judged: judged, hadIt: had,
+                results.insert(MBRepeatResult(formula: formula, days: climb ? 0 : n, judged: judged, hadIt: had,
                                               avgDays: judged > 0 ? Double(sumDays) / Double(judged) : 0,
                                               mbShare: mbN > 0 ? Double(mbT) / Double(mbN) : 0,
                                               baseShare: baseN > 0 ? Double(baseT) / Double(baseN) : nil,
@@ -121,6 +128,8 @@ struct MBRepeatView: View {
     let center: MBCenter
     @AppStorage("mb.repeat.formula") private var formula = "LINE_GREEN = 1"
     @AppStorage("mb.repeat.days") private var n = 22
+    @AppStorage("mb.repeat.climb") private var climb = true
+    @AppStorage("move.zeroTol") private var tol = 2.0
     @State private var picked: MBRepeatResult.ID?
 
     var body: some View {
@@ -129,10 +138,18 @@ struct MBRepeatView: View {
             HStack {
                 FormulaField(columns: vm.table.headers, placeholder: "LINE_GREEN = 1", text: $formula, onSubmit: run)
                     .frame(minWidth: 260)
-                Text("in the")
-                Picker("", selection: $n) { ForEach([5, 10, 22, 44, 66], id: \.self) { Text("\($0)").tag($0) } }.labelsHidden().fixedSize()
-                Stepper("", value: $n, in: 1...250).labelsHidden()
-                Text("days up to “\(center.rawValue)”")
+                Picker("", selection: $climb) {
+                    Text("during the climb: Day at 0% → 30% day").tag(true)
+                    Text("in the N days up to the chart centre").tag(false)
+                }.labelsHidden().fixedSize()
+                if climb {
+                    Text("0% = within")
+                    TextField("", value: $tol, format: .number).frame(width: 34)
+                    Text("% of the base")
+                } else {
+                    Picker("", selection: $n) { ForEach([5, 10, 22, 44, 66], id: \.self) { Text("\($0)").tag($0) } }.labelsHidden().fixedSize()
+                    Stepper("", value: $n, in: 1...250).labelsHidden()
+                }
                 Button(c.running ? "Testing…" : "Test", action: run).keyboardShortcut(.defaultAction).disabled(c.running || events.isEmpty)
                 if c.running { ProgressView(value: c.progress).frame(width: 80) }
             }
@@ -142,7 +159,7 @@ struct MBRepeatView: View {
                 .font(.caption2).foregroundStyle(.secondary)
             Table(c.results, selection: $picked) {
                 TableColumn("Condition") { r in Text(r.formula).font(.caption.monospaced()) }
-                TableColumn("Days") { r in Text("\(r.days)") }.width(40)
+                TableColumn("Window") { r in Text(r.days == 0 ? "0→30%" : "\(r.days)d") }.width(50)
                 TableColumn("Had it") { r in Text(r.judged > 0 ? "\(r.hadIt)/\(r.judged) · \(Int((Double(r.hadIt) / Double(r.judged) * 100).rounded()))%" : "—") }.width(110)
                 TableColumn("Avg days") { r in Text(String(format: "%.1f", r.avgDays)) }.width(60)
                 TableColumn("× usual") { r in
@@ -152,10 +169,10 @@ struct MBRepeatView: View {
             .frame(minHeight: 140)
             .contextMenu(forSelectionType: MBRepeatResult.ID.self) { ids in
                 Button("Delete") { for id in ids { if let r = c.results.first(where: { $0.id == id }) { c.remove(r) } } }
-                Button("Use this condition") { if let r = c.results.first(where: { ids.contains($0.id) }) { formula = r.formula; n = r.days } }
+                Button("Use this condition") { if let r = c.results.first(where: { ids.contains($0.id) }) { formula = r.formula; climb = r.days == 0; if r.days > 0 { n = r.days } } }
             }
             if let r = c.results.first(where: { $0.id == picked }) ?? c.results.first, r.hist.count > 1 {
-                Text("Multibaggers by days true · \(r.formula) in \(r.days) days").font(.caption.bold())
+                Text("Multibaggers by days true · \(r.formula) in \(r.days == 0 ? "the climb" : "\(r.days) days")").font(.caption.bold())
                 Chart {
                     ForEach(Array(r.hist.enumerated()), id: \.offset) { i, v in
                         BarMark(x: .value("Days true", i), y: .value("Multibaggers", v)).foregroundStyle(i == 0 ? Color.red.opacity(0.7) : Color.green.opacity(0.7))
@@ -166,11 +183,12 @@ struct MBRepeatView: View {
         }
         .padding(12)
         .frame(minWidth: 720, minHeight: 380)
+        .onChange(of: tol) { _ in MultibaggerCenter.shared.recompute() }
     }
 
     private func run() {
         let f = formula.trimmingCharacters(in: .whitespaces)
         guard !f.isEmpty else { return }
-        c.run(f, n: n, events: events, center: center, vm: vm)
+        c.run(f, n: n, climb: climb, events: events, center: center, vm: vm)
     }
 }

@@ -19,9 +19,11 @@ struct MBEvent: Identifiable, Hashable {
     let crossDay: String        // first day the close was ≥ threshold above the base
     let peakDay: String
     let endDay: String          // last trading day of the month
+    var zeroDay = ""            // Day at 0%: the last day before the cross still within ZeroDay.tol % of the base (just before the rise)
 
     func day(for center: MBCenter) -> String {
         switch center {
+        case .zero: return zeroDay.isEmpty ? startDay : zeroDay
         case .start: return startDay
         case .cross: return crossDay
         case .peak: return peakDay
@@ -33,8 +35,19 @@ struct MBEvent: Identifiable, Hashable {
 }
 
 enum MBCenter: String, CaseIterable, Identifiable {
-    case start = "Start of the month", cross = "Day it crossed the threshold", peak = "Peak day", end = "End of the month"
+    case zero = "Day at 0% (just before the rise)", start = "Start of the month", cross = "Day it crossed the threshold", peak = "Peak day", end = "End of the month"
     var id: String { rawValue }
+}
+
+/// "Day at 0%": the last day before the gain% cross whose close is still within `tol` % of the base close —
+/// the day just before the rise (base 100, …, 101 on the 14th, 120, 144 on the 16th → the 14th).
+enum ZeroDay {
+    static var tol: Double { UserDefaults.standard.object(forKey: "move.zeroTol") as? Double ?? 2 }
+    static func index(_ cl: [Double], base i: Int, cross c: Int) -> Int {
+        guard i < c, c <= cl.count, cl[i] > 0 else { return i }
+        let cap = cl[i] * (1 + tol / 100)
+        return (i..<c).last { cl[$0] <= cap } ?? i
+    }
 }
 
 enum MBEngine {
@@ -72,9 +85,11 @@ enum MBEngine {
                 let peakGain = (s.closes[peakIdx] / base - 1) * 100
                 guard (usePeak ? peakGain : gain) >= threshold else { continue }
                 let cross = r.first { (s.closes[$0] / base - 1) * 100 >= threshold } ?? peakIdx
-                out.append(MBEvent(symbol: sym, month: m, gain: gain, peakGain: peakGain, baseDay: s.days[baseIdx],
-                                   startDay: s.days[r.lowerBound], crossDay: s.days[cross], peakDay: s.days[peakIdx],
-                                   endDay: s.days[r.upperBound - 1]))
+                var ev = MBEvent(symbol: sym, month: m, gain: gain, peakGain: peakGain, baseDay: s.days[baseIdx],
+                                 startDay: s.days[r.lowerBound], crossDay: s.days[cross], peakDay: s.days[peakIdx],
+                                 endDay: s.days[r.upperBound - 1])
+                ev.zeroDay = s.days[ZeroDay.index(s.closes, base: baseIdx, cross: cross)]
+                out.append(ev)
             }
         }
         return out.sorted { $0.month != $1.month ? $0.month > $1.month : (usePeak ? $0.peakGain > $1.peakGain : $0.gain > $1.gain) }
@@ -95,7 +110,7 @@ enum MBEngine {
     var threshold: Double { let v = UserDefaults.standard.double(forKey: "mb.threshold"); return v == 0 ? 30 : v }
     var fromMonth: String { UserDefaults.standard.string(forKey: "mb.from") ?? "2023-01" }
     var usePeak: Bool { UserDefaults.standard.bool(forKey: "mb.usePeak") }
-    var center: MBCenter { MBCenter(rawValue: UserDefaults.standard.string(forKey: "mb.center") ?? "") ?? .start }
+    var center: MBCenter { MBCenter(rawValue: UserDefaults.standard.string(forKey: "mb.center") ?? "") ?? .zero }
     private var loaded = false
     private var task: Task<Void, Never>?
 

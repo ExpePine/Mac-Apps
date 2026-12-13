@@ -44,7 +44,7 @@ struct ChartReelView: View {
     @AppStorage("reel.zoomSwap") private var zoomSwap = false
     @AppStorage("reel.mbMonth") private var mbMonth = ""
     @AppStorage("reel.mbScope") private var mbScope = "Sheet stocks"
-    @AppStorage("mb.center") private var mbCenter = MBCenter.start.rawValue
+    @AppStorage("mb.center") private var mbCenter = MBCenter.zero.rawValue
     @State private var centreSig = ""
     /// Which Centre choice this reel follows (each place keeps its own); nil = the source has its own dates.
     private var centreContext: ChartContext? {
@@ -118,7 +118,7 @@ struct ChartReelView: View {
             if mbScope == "Sheet stocks" { let s = Set(vm.allSymbols.map { $0.uppercased() }); ev = ev.filter { s.contains($0.symbol) } }
             if mbScope == "My Filter" { let s = Set(vm.filterRows.map(sym)); ev = ev.filter { s.contains($0.symbol) } }
             if fOn, mbf.ready { ev = ev.filter { mbf.matched.contains($0.id) } }
-            let center = MBCenter(rawValue: mbCenter) ?? .start
+            let center = MBCenter(rawValue: mbCenter) ?? .zero
             let rowOf = Dictionary(vm.table.rows.map { (sym($0), $0) }, uniquingKeysWith: { a, _ in a })
             out = ev.map { e in
                 ReelItem(symbol: e.symbol, note: String(format: "%+.0f%% · ", e.gain) + e.monthTitle, row: rowOf[e.symbol],

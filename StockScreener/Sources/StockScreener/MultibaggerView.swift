@@ -11,7 +11,7 @@ struct MultibaggerView: View {
     @AppStorage("mb.threshold") private var threshold = 30.0
     @AppStorage("mb.from") private var fromMonth = "2023-01"
     @AppStorage("mb.usePeak") private var usePeak = false
-    @AppStorage("mb.center") private var centerRaw = MBCenter.start.rawValue
+    @AppStorage("mb.center") private var centerRaw = MBCenter.zero.rawValue
     @AppStorage("mb.scope") private var scope = "Sheet stocks"
 
     @State private var month: String?          // nil = all months
@@ -61,7 +61,12 @@ struct MultibaggerView: View {
             }
         }
         .navigationTitle("Multibaggers")
-        .onAppear { mb.loadIfNeeded() }
+        .onAppear {
+            if !UserDefaults.standard.bool(forKey: "mb.center.zeroSet") {
+                UserDefaults.standard.set(true, forKey: "mb.center.zeroSet"); centerRaw = MBCenter.zero.rawValue
+            }
+            mb.loadIfNeeded()
+        }
         .onChange(of: selection) { id in if let e = scoped.first(where: { $0.id == id }) { MBNoteFocus.shared.set(e) } }
         .onChange(of: threshold) { _ in mb.recompute() }
         .onChange(of: fromMonth) { _ in mb.recompute() }
@@ -113,7 +118,7 @@ struct MultibaggerView: View {
                     .disabled(shown.isEmpty)
                     .sheet(isPresented: $showRepeat) {
                         VStack(spacing: 0) {
-                            MBRepeatView(events: shown, center: MBCenter(rawValue: centerRaw) ?? .start).environmentObject(vm)
+                            MBRepeatView(events: shown, center: MBCenter(rawValue: centerRaw) ?? .zero).environmentObject(vm)
                             HStack { Spacer(); Button("Done") { showRepeat = false } }.padding([.horizontal, .bottom], 12)
                         }
                     }
@@ -177,15 +182,15 @@ struct MultibaggerView: View {
                 TableColumn("Start") { e in Text(e.startDay).monospacedDigit() }.width(min: 80, ideal: 90)
                 TableColumn("Crossed \(CombiEngine.fmt(threshold))%") { e in Text(e.crossDay).monospacedDigit() }.width(min: 80, ideal: 95)
                 TableColumn("Peak") { e in Text(e.peakDay).monospacedDigit() }.width(min: 80, ideal: 90)
-                TableColumn("Chart goes to") { e in Text(e.day(for: MBCenter(rawValue: centerRaw) ?? .start)).monospacedDigit().foregroundStyle(.orange) }.width(min: 80, ideal: 95)
+                TableColumn("Chart goes to") { e in Text(e.day(for: MBCenter(rawValue: centerRaw) ?? .zero)).monospacedDigit().foregroundStyle(.orange) }.width(min: 80, ideal: 95)
             }
             .contextMenu(forSelectionType: MBEvent.ID.self) { ids in
                 if let id = ids.first, let e = rows.first(where: { $0.id == id }) {
                     Button("Chart Reel from \(e.symbol)") { openReel(start: e.id) }
                     Button("Chart Reel (Chart 2 + Delivery) from \(e.symbol)") { openReel(start: e.id, layout: .with2Delivery) }
                     Button("Chart Reel (Chart 1 + Delivery) from \(e.symbol)") { openReel(start: e.id, layout: .withDelivery) }
-                    Button("Copy date \(e.day(for: MBCenter(rawValue: centerRaw) ?? .start))") {
-                        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(e.day(for: MBCenter(rawValue: centerRaw) ?? .start), forType: .string)
+                    Button("Copy date \(e.day(for: MBCenter(rawValue: centerRaw) ?? .zero))") {
+                        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(e.day(for: MBCenter(rawValue: centerRaw) ?? .zero), forType: .string)
                     }
                 }
             } primaryAction: { ids in openReel(start: ids.first) }
