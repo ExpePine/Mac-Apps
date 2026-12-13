@@ -321,6 +321,7 @@ struct LWChartData: Encodable {
             let pcs = Del2.changeSeries(s.close, n: sN), lcs = Del2.changeSeries(gl, n: sN)
             for e in gl.indices where e >= sN && e < s.days.count {
                 var parts: [String] = []
+                if e < s.per.count, s.per[e] > 0 { parts.append(String(format: "VD %.2f", 100 / s.per[e])) }
                 if let a = hl[e - sN], a > 0, let b = hl[e] {
                     let st = ((e - sN + 1)...e).filter { (hl[$0] ?? 0) > (hl[$0 - 1] ?? .infinity) }.count
                     parts.append(String(format: "HI_STEPS %d · HI_CLIMB %+.0f%%", st, (b / a - 1) * 100))
@@ -1218,7 +1219,7 @@ struct ChartStyle: Codable, Equatable {
         ("w:Z_PRANK", "W_Z_PRANK", "#CE93D8"), ("w:DEAL_PRANK", "W_DEAL_PRANK", "#CE93D8"),
         ("hichg", "HI_CHG % + days since a step up above the HI_CHG_DAYS setting", "#FFD54F"),
         ("linegrow", "LINE_GROW: smooth line ÷ smooth line N days ago (N in the LINE_GROW column's ▼)", "#FFAB40"),
-        ("trend", "HI_STEPS · HI_CLIMB · LINE_STEPS · LINE_CLIMB · PRESSURE · LINE_STEPS_PRANK · PRICE_LINE_PR · LINE_CLIMB_PRANK · PRICE_CHANGE_PRANK (N in those columns' ▼)", "#69F0AE"),
+        ("trend", "VD · HI_STEPS · HI_CLIMB · LINE_STEPS · LINE_CLIMB · PRESSURE · LINE_STEPS_PRANK · PRICE_LINE_PR · LINE_CLIMB_PRANK · PRICE_CHANGE_PRANK (N in those columns' ▼)", "#69F0AE"),
         ("dayvals", "today's daily values (monthly chart)", "#80CBC4"),
         ("metric", "Delivery (smooth QTY)", "#FF9800"), ("highest", "highest", "#2962FF"), ("sma22", "sma22", "#00BCD4"),
         ("sma66", "sma66", "#E91E63"), ("percentrank", "percentrank", "#90CAF9"), ("delsmac", "DELSMAC", "#00E676"),
