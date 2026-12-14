@@ -209,6 +209,7 @@ final class ScreenerViewModel: ObservableObject {
         alertState = Persistence.loadAlertState()
         FindRouter.install()
         Airplane.install()
+        CustomMarks.shared.vm = self
     }
 
     // MARK: Data source

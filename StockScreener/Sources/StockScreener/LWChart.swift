@@ -569,6 +569,11 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
             data.pine = o.plots
             data.markers += o.marks
         }
+        if !data.title.isEmpty {     // your own formula marks / shading
+            let sym = SymbolBook.clean(data.title)
+            data.markers += CustomMarks.shared.markers(sym)
+            data.pine += CustomMarks.shared.shades(sym)
+        }
         if data.period != "D" { data = data.collapsed(data.period) }
         let js = "window.setData(\(data.json))"
         if ready { view.evaluateJavaScript(js) { [weak self] r, e in self?.handle(r, e) } } else { pending = js }

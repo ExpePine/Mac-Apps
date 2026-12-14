@@ -38,6 +38,7 @@ struct DeliveryView: View {
     @ObservedObject private var i5m = Intraday5mCenter.shared
     @ObservedObject private var dealsC = DealsCenter.shared
     @ObservedObject private var fmarks = FormulaMarks.shared
+    @ObservedObject private var cmarks = CustomMarks.shared
     @ObservedObject private var pine = PineCenter.shared
     @AppStorage("t3.rev") private var t3Rev = 0
     @Environment(\.colorScheme) private var colorScheme
@@ -252,6 +253,7 @@ struct DeliveryView: View {
                         DelsmacLevelControl(level: $mainShadeLevel).controlSize(.small)
                         ChartLayersButton(raw: $layersRaw, metric: metric.pine, length: length).controlSize(.small).fixedSize()
                         if ChartLayer.decode(layersRaw).contains(.fmark) { FormulaMarkControl(symbol: s).controlSize(.small) }
+                        CustomMarksButton().controlSize(.small)
                         PineButton().controlSize(.small)
                     }
                     Picker("", selection: $pane) { Text("Chart").tag("Chart"); Text("Data").tag("Data") }
@@ -303,6 +305,7 @@ struct DeliveryView: View {
         .onChange(of: newsTL.revision) { _ in pushChart() }
         .onChange(of: dealsC.revision) { _ in pushChart() }
         .onChange(of: fmarks.revision) { _ in pushChart() }
+        .onChange(of: cmarks.revision) { _ in pushChart() }
         .onChange(of: pine.revision) { _ in pushChart() }
         .onAppear { if ChartLayer.decode(layersRaw).contains(.deals) { DealsCenter.shared.update(days: 1800) } }
     }
@@ -492,6 +495,7 @@ struct DeliveryMiniChart: View {
     @ObservedObject private var news = NewsTimeline.shared
     @ObservedObject private var deals = DealsCenter.shared
     @ObservedObject private var fmarks = FormulaMarks.shared
+    @ObservedObject private var cmarks = CustomMarks.shared
     @ObservedObject private var pine = PineCenter.shared
     @AppStorage("steep.span") private var steepSpan = 5
     @AppStorage("zp.level") private var zpLevel = 99.0
@@ -536,6 +540,7 @@ struct DeliveryMiniChart: View {
                     layerToggle(.fmark, L)
                     if L.contains(.fmark) { FormulaMarkControl(symbol: SymbolBook.clean(symbol)).controlSize(.mini) }
                 }
+                CustomMarksButton().controlSize(.mini)
                 group {
                     layerToggle(.deals, L)
                     if L.contains(.deals) { dealsNote }
@@ -699,6 +704,7 @@ struct DeliveryMiniChart: View {
         .task(id: symbol + "|" + (focus ?? "")) { push() }
         .onChange(of: dc.revision) { _ in push() }
         .onChange(of: fmarks.revision) { _ in push() }
+        .onChange(of: cmarks.revision) { _ in push() }
         .onChange(of: pine.revision) { _ in push() }
         .onChange(of: vm.settings.chartLinkColumn) { _ in push() }
         .onChange(of: addDeals) { _ in push(); DeliveryCenter.shared.refreshColumns() }
