@@ -98,7 +98,7 @@ struct CustomMark: Codable, Identifiable, Equatable {
                         base = t
                     }
                     guard !base.rows.isEmpty else { continue }
-                    let t = delCols.isEmpty ? base : vm.withDeliveryValues(base, asOf: d, only: delCols)
+                    let t = delCols.isEmpty ? base : vm.withDeliveryValues(base, asOf: d, only: Set(delCols))
                     do {
                         if let r = t.rows.first, try Formula.compile(m.formula, table: t).predicate(r) { out[d, default: []].insert(m.id.uuidString) }
                         errors[m.id] = nil
