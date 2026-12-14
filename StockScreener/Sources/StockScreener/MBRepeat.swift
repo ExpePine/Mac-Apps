@@ -193,7 +193,7 @@ struct MBRepeatView: View {
                     }
                 }
                 .frame(height: 110)
-                let missed = r.perEvent.filter { $0.value == 0 }.keys.sorted { $0.split(separator: "|").last ?? "" > $1.split(separator: "|").last ?? "" }
+                let missed = r.perEvent.filter { $0.value == 0 }.keys.sorted { a, b in a.suffix(7) > b.suffix(7) }
                 HStack {
                     Text("Didn't work — never true (\(missed.count) of \(r.judged))").font(.caption.bold())
                     Spacer()
