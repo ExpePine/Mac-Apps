@@ -320,12 +320,17 @@ struct LWChartData: Encodable {
             let lss = Del2.lineStepsSeries(gl, n: sN)
             let pcs = Del2.changeSeries(s.close, n: sN), lcs = Del2.changeSeries(gl, n: sN)
             let vds = s.per.map { $0 > 0 ? 100 / $0 : 0 }
+            let mv = s.metric(value: true)
+            let vol = mv.indices.map { j in j < s.per.count && s.per[j] > 0 ? mv[j] * 100 / s.per[j] : mv[j] }
+            let volSm = DeliverySignal.avg(vol, DeliveryColumns.hiSma, ema: DeliveryMetric.signalIsEMA)  // VOLSMA = percentrank of this
             func put(_ k: String, _ e: Int, _ t: String) { d.trend["t:" + k, default: [:]][s.days[e]] = t }
             for e in gl.indices where e < s.days.count {
                 if e < vds.count, vds[e] > 0 {
                     put("VD", e, String(format: "VD %.2f", vds[e]))
                     if let r = DeliveryColumns.percentRank(vds, length: 300, at: e) { put("VDP", e, String(format: "VDP %.0f", r)) }
                 }
+                if e < volSm.count, e >= DeliveryColumns.hiSma - 1 + 300,
+                   let v = DeliveryColumns.percentRank(volSm, length: 300, at: e) { put("VOLSMA", e, String(format: "VOLSMA %.0f", v)) }
                 guard e >= sN else { continue }
                 if let a = hl[e - sN], a > 0, let b = hl[e] {
                     let st = ((e - sN + 1)...e).filter { (hl[$0] ?? 0) > (hl[$0 - 1] ?? .infinity) }.count
@@ -825,7 +830,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
         if(v==null && !t && p.points.length){ for(var i=p.points.length-1;i>=0;i--){ if(p.points[i].value!=null){ v=p.points[i].value; break; } } }
         if(v!=null) P['pine:'+p.key]=sp('pine:'+p.key,p.color,p.title+' '+(Math.abs(v)>=1000?v.toFixed(0):(Math.abs(v)>=10?v.toFixed(2):v.toFixed(3))));
       });
-      var TK=['VD','VDP','HI_STEPS','HI_CLIMB','LINE_STEPS','LINE_CLIMB','PRESSURE','LINE_STEPS_PRANK','PRICE_LINE_PR','LINE_CLIMB_PRANK','PRICE_CHANGE_PRANK'].map(function(x){return 't:'+x;});
+      var TK=['VD','VDP','VOLSMA','HI_STEPS','HI_CLIMB','LINE_STEPS','LINE_CLIMB','PRESSURE','LINE_STEPS_PRANK','PRICE_LINE_PR','LINE_CLIMB_PRANK','PRICE_CHANGE_PRANK'].map(function(x){return 't:'+x;});
       var PV=['DELSMA','DELSMAC','Z','Z_PRANK','DEAL_PRANK'], MW=PV.map(function(x){return 'm:'+x;}).concat(PV.map(function(x){return 'w:'+x;}));
       var order=[]; ((S.legendOrder&&S.legendOrder.length)?S.legendOrder:[]).forEach(function(k){ if(k==='mvals') MW.forEach(function(x){ if(order.indexOf(x)<0) order.push(x); }); else if(order.indexOf(k)<0) order.push(k); });
       ['metric','highest','sma22','sma66','percentrank','delsmac','series','dealprank','z'].concat(MW).concat(['hichg','linegrow']).concat(TK).concat(['dayvals','dealsize','deals','filled','deliv','del2c','hit3','t3']).forEach(function(k){ if(order.indexOf(k)<0) order.push(k); });
@@ -1226,7 +1231,7 @@ struct ChartStyle: Codable, Equatable {
         ("w:Z_PRANK", "W_Z_PRANK", "#CE93D8"), ("w:DEAL_PRANK", "W_DEAL_PRANK", "#CE93D8"),
         ("hichg", "HI_CHG % + days since a step up above the HI_CHG_DAYS setting", "#FFD54F"),
         ("linegrow", "LINE_GROW: smooth line ÷ smooth line N days ago (N in the LINE_GROW column's ▼)", "#FFAB40"),
-        ("t:VD", "VD = volume ÷ delivered qty", "#69F0AE"), ("t:VDP", "VDP = percentrank(VD, 300)", "#69F0AE"),
+        ("t:VD", "VD = volume ÷ delivered qty", "#69F0AE"), ("t:VDP", "VDP = percentrank(VD, 300)", "#69F0AE"), ("t:VOLSMA", "VOLSMA = DELSMA on traded volume", "#69F0AE"),
         ("t:HI_STEPS", "HI_STEPS (N in the column's ▼)", "#69F0AE"), ("t:HI_CLIMB", "HI_CLIMB %", "#69F0AE"),
         ("t:LINE_STEPS", "LINE_STEPS", "#69F0AE"), ("t:LINE_CLIMB", "LINE_CLIMB %", "#69F0AE"), ("t:PRESSURE", "PRESSURE", "#69F0AE"),
         ("t:LINE_STEPS_PRANK", "LINE_STEPS_PRANK", "#69F0AE"), ("t:PRICE_LINE_PR", "PRICE_LINE_PR", "#69F0AE"),
