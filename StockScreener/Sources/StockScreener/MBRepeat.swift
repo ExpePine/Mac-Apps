@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import Charts
 
 /// Multibaggers → Repeat test: is one condition (e.g. LINE_GREEN = 1) true in the N trading days up to each
@@ -192,6 +193,24 @@ struct MBRepeatView: View {
                     }
                 }
                 .frame(height: 110)
+                let missed = r.perEvent.filter { $0.value == 0 }.keys.sorted { $0.split(separator: "|").last ?? "" > $1.split(separator: "|").last ?? "" }
+                HStack {
+                    Text("Didn't work — never true (\(missed.count) of \(r.judged))").font(.caption.bold())
+                    Spacer()
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(missed.map { $0.replacingOccurrences(of: "|", with: "\t") }.joined(separator: "\n"), forType: .string)
+                    }.font(.caption).disabled(missed.isEmpty)
+                }
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 2) {
+                        ForEach(missed, id: \.self) { k in
+                            let p = k.split(separator: "|")
+                            Text("\(p.first ?? "")  \(p.count > 1 ? String(p[1]) : "")").font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }
+                }
+                .frame(minHeight: 60, maxHeight: 140)
             }
         }
         .padding(12)
