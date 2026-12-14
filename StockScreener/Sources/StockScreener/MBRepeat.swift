@@ -33,7 +33,8 @@ struct MBRepeatResult: Codable, Identifiable {
     private func save() {
         if let d = try? JSONEncoder().encode(Array(results.prefix(40))) { UserDefaults.standard.set(d, forKey: "mb.repeat.results") }
     }
-    func remove(_ r: MBRepeatResult) { results.removeAll { $0.id == r.id }; save() }
+    func remove(_ ids: Set<MBRepeatResult.ID>) { results.removeAll { ids.contains($0.id) }; save() }
+    func removeAll() { results = []; save() }
 
     func run(_ formula: String, n: Int, climb: Bool, events: [MBEvent], center: MBCenter, vm: ScreenerViewModel) {
         task?.cancel()
@@ -130,7 +131,8 @@ struct MBRepeatView: View {
     @AppStorage("mb.repeat.days") private var n = 22
     @AppStorage("mb.repeat.climb") private var climb = true
     @AppStorage("move.zeroTol") private var tol = 2.0
-    @State private var picked: MBRepeatResult.ID?
+    @State private var picked = Set<MBRepeatResult.ID>()
+    @State private var confirmClear = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -167,11 +169,22 @@ struct MBRepeatView: View {
                 }.width(60)
             }
             .frame(minHeight: 140)
+            .onDeleteCommand { c.remove(picked); picked = [] }
+            HStack {
+                Text("Select rows (⌘/⇧-click for several) and press Delete, or right-click → Delete").font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                Button("Delete selected") { c.remove(picked); picked = [] }.disabled(picked.isEmpty)
+                Button("Clear all…") { confirmClear = true }.disabled(c.results.isEmpty)
+            }
+            .font(.caption)
+            .confirmationDialog("Delete all \(c.results.count) saved tests?", isPresented: $confirmClear) {
+                Button("Delete all", role: .destructive) { c.removeAll(); picked = [] }
+            }
             .contextMenu(forSelectionType: MBRepeatResult.ID.self) { ids in
-                Button("Delete") { for id in ids { if let r = c.results.first(where: { $0.id == id }) { c.remove(r) } } }
+                Button("Delete") { c.remove(ids); picked.subtract(ids) }
                 Button("Use this condition") { if let r = c.results.first(where: { ids.contains($0.id) }) { formula = r.formula; climb = r.days == 0; if r.days > 0 { n = r.days } } }
             }
-            if let r = c.results.first(where: { $0.id == picked }) ?? c.results.first, r.hist.count > 1 {
+            if let r = c.results.first(where: { picked.contains($0.id) }) ?? c.results.first, r.hist.count > 1 {
                 Text("Multibaggers by days true · \(r.formula) in \(r.days == 0 ? "the climb" : "\(r.days) days")").font(.caption.bold())
                 Chart {
                     ForEach(Array(r.hist.enumerated()), id: \.offset) { i, v in
