@@ -817,6 +817,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
       var mk=tk||((last.dsmac&&last.dsmac.length)?last.dsmac[last.dsmac.length-1].time:null);
       if(last.hiChg&&mk&&last.hiChg[mk]) P.hichg=sp('hichg','#FFD54F',last.hiChg[mk]);
       if(last.lineGrow&&mk&&last.lineGrow[mk]) P.linegrow=sp('linegrow','#FFAB40',last.lineGrow[mk]);
+      var TK=['VD','VDP','VOLSMA','HI_STEPS','HI_CLIMB','LINE_STEPS','LINE_CLIMB','PRESSURE','LINE_STEPS_PRANK','PRICE_LINE_PR','LINE_CLIMB_PRANK','PRICE_CHANGE_PRANK'].map(function(x){return 't:'+x;});
       if(last.trend&&mk) TK.forEach(function(k){ var t=last.trend[k]; if(t&&t[mk]) P[k]=sp(k,'#69F0AE',t[mk]); });
       if(last.mLegend&&mk&&last.mLegend[mk]){ var ml=last.mLegend[mk]; Object.keys(ml).forEach(function(k){ P[k]=sp(k,(k.indexOf('w:')===0?'#CE93D8':'#FFB74D'),ml[k]); }); }
       if(last.dayLegend) P.dayvals=sp('dayvals','#80CBC4',last.dayLegend);
@@ -830,7 +831,6 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
         if(v==null && !t && p.points.length){ for(var i=p.points.length-1;i>=0;i--){ if(p.points[i].value!=null){ v=p.points[i].value; break; } } }
         if(v!=null) P['pine:'+p.key]=sp('pine:'+p.key,p.color,p.title+' '+(Math.abs(v)>=1000?v.toFixed(0):(Math.abs(v)>=10?v.toFixed(2):v.toFixed(3))));
       });
-      var TK=['VD','VDP','VOLSMA','HI_STEPS','HI_CLIMB','LINE_STEPS','LINE_CLIMB','PRESSURE','LINE_STEPS_PRANK','PRICE_LINE_PR','LINE_CLIMB_PRANK','PRICE_CHANGE_PRANK'].map(function(x){return 't:'+x;});
       var PV=['DELSMA','DELSMAC','Z','Z_PRANK','DEAL_PRANK'], MW=PV.map(function(x){return 'm:'+x;}).concat(PV.map(function(x){return 'w:'+x;}));
       var order=[]; ((S.legendOrder&&S.legendOrder.length)?S.legendOrder:[]).forEach(function(k){ if(k==='mvals') MW.forEach(function(x){ if(order.indexOf(x)<0) order.push(x); }); else if(order.indexOf(k)<0) order.push(k); });
       ['metric','highest','sma22','sma66','percentrank','delsmac','series','dealprank','z'].concat(MW).concat(['hichg','linegrow']).concat(TK).concat(['dayvals','dealsize','deals','filled','deliv','del2c','hit3','t3']).forEach(function(k){ if(order.indexOf(k)<0) order.push(k); });
