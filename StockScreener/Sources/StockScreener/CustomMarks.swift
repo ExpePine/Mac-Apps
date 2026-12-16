@@ -52,6 +52,17 @@ struct CustomMark: Codable, Identifiable, Equatable {
         }
     }
 
+    /// "A crosses above B" (dir 1) · "A crosses below B" (−1) · "A crosses B" (either way, 0) → the condition "A > B".
+    static func cross(_ f: String) -> (cond: String, dir: Int)? {
+        let re = try? NSRegularExpression(pattern: "^\\s*(.+?)\\s+crosses(?:\\s+(above|below|up|down|over|under))?\\s+(.+?)\\s*$", options: [.caseInsensitive])
+        let ns = f as NSString
+        guard let m = re?.firstMatch(in: f, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let a = ns.substring(with: m.range(at: 1)), b = ns.substring(with: m.range(at: 3))
+        let w = m.range(at: 2).location == NSNotFound ? "" : ns.substring(with: m.range(at: 2)).lowercased()
+        let dir = ["above", "up", "over"].contains(w) ? 1 : ["below", "down", "under"].contains(w) ? -1 : 0
+        return ("\(a) > \(b)", dir)
+    }
+
     private func hitsFor(_ symbol: String) -> [String: Set<String>]? {
         let sym = symbol.uppercased()
         guard !sym.isEmpty, list.contains(where: { $0.on && !$0.formula.isEmpty }) else { return nil }
@@ -79,9 +90,10 @@ struct CustomMark: Codable, Identifiable, Equatable {
         task = Task { @MainActor in
             var out: [String: Set<String>] = [:]
             let plan = marks.map { m -> (CustomMark, [String], Bool) in
-                let cols = FormulaDaysCenter.columns(of: .formula(m.formula), headers: headers)
+                let cols = FormulaDaysCenter.columns(of: .formula(CustomMarks.cross(m.formula)?.cond ?? m.formula), headers: headers)
                 return (m, cols.filter { ScreenerViewModel.isDeliveryColumn($0) }, cols.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) })
             }
+            var prev: [UUID: Bool] = [:]      // "A crosses B": was A > B on the previous day checked
             var sheets: [String: SheetTable] = [:]
             for (k, d) in s.days.enumerated() {
                 if Task.isCancelled { busy = ""; return }
@@ -100,7 +112,16 @@ struct CustomMark: Codable, Identifiable, Equatable {
                     guard !base.rows.isEmpty else { continue }
                     let t = delCols.isEmpty ? base : vm.withDeliveryValues(base, asOf: d, only: Set(delCols))
                     do {
-                        if let r = t.rows.first, try Formula.compile(m.formula, table: t).predicate(r) { out[d, default: []].insert(m.id.uuidString) }
+                        guard let r = t.rows.first else { continue }
+                        var hit: Bool
+                        if let x = CustomMarks.cross(m.formula) {
+                            let now = try Formula.compile(x.cond, table: t).predicate(r)
+                            if let was = prev[m.id] { hit = x.dir > 0 ? (now && !was) : x.dir < 0 ? (!now && was) : now != was } else { hit = false }
+                            prev[m.id] = now
+                        } else {
+                            hit = try Formula.compile(m.formula, table: t).predicate(r)
+                        }
+                        if hit { out[d, default: []].insert(m.id.uuidString) }
                         errors[m.id] = nil
                     } catch { errors[m.id] = "\(error)" }
                 }
@@ -163,7 +184,7 @@ struct CustomMarksEditor: View {
                 Spacer()
                 if !cm.busy.isEmpty { ProgressView().controlSize(.small); Text("working out \(cm.busy)…").font(.caption).foregroundStyle(.secondary) }
             }
-            Text("Checked on every day of the stock's NSE history. NSE delivery columns work on every day; a formula using sheet columns only on days with a saved sheet. Hover a mark on the chart to see its formula.")
+            Text("Cross-overs: A crosses above B · A crosses below B · A crosses B (either way) — e.g. LINE_STEPS crosses above HI_STEPS, VDP crosses below 50. Checked on every day of the stock's NSE history. NSE delivery columns work on every day; a formula using sheet columns only on days with a saved sheet. Hover a mark on the chart to see its formula.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
