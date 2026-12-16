@@ -166,6 +166,12 @@ struct StockScreenerApp: App {
                 .frame(minWidth: 820, minHeight: 520)
         }
 
+        Window("TC — Time check", id: "timecheck") {
+            TimeCheckView()
+                .environmentObject(vm)
+                .frame(minWidth: 640, minHeight: 420)
+        }
+
         Window("Profiler", id: "profiler") {
             ProfilerView()
                 .environmentObject(vm)

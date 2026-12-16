@@ -39,6 +39,7 @@ enum AppWindows {
             AppWindow(title: "Hidden Markov model", id: "hmm", icon: "point.3.connected.trianglepath.dotted", shortcut: "", note: "3 hidden states learned from price + delivery of all stocks: diagram, what each state looks like, a stock's states"),
             AppWindow(title: "Lead-time matrix", id: "leadtime", icon: "timer", shortcut: "", note: "which condition turns true closest before a ≥30% move"),
             AppWindow(title: "Weights", id: "weights", icon: "scalemass", shortcut: "", note: "your and learned weights for colour rules"),
+            AppWindow(title: "TC — Time check", id: "timecheck", icon: "clock.arrow.circlepath", shortcut: "", note: "which stocks met a condition on a past day: LINE_STEPS = 10 + HI_STEPS = 1 [2.12.2026] or [1] = 1 day ago"),
             AppWindow(title: "F Formula Counts", id: "fdays", icon: "chart.bar.doc.horizontal", shortcut: "", note: "stocks meeting each F formula, per day"),
             AppWindow(title: "F Combinations", id: "mbcombos", icon: "list.bullet.rectangle", shortcut: "⌥⌘F", note: "saved multibagger combinations"),
             AppWindow(title: "Sectors", id: "sectors", icon: "square.grid.3x3", shortcut: "⇧⌘0", note: "rotation and regimes"),
