@@ -94,7 +94,7 @@ struct TimeCheckView: View {
         Task { @MainActor in
             defer { running = false }
             var note = ""
-            func table(_ d: String) async -> SheetTable {
+            @MainActor func table(_ d: String) async -> SheetTable {
                 var t = current
                 if d != days.last {
                     if stored.contains(d) {
