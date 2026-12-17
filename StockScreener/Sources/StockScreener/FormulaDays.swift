@@ -41,7 +41,13 @@ struct FFormula: Identifiable, Hashable {
     var titled: String { "\(label) · \(name)" }
     /// What the number is tied to: My formulas / F alerts keep their number when edited.
     var identity: String { mineID.map { "mine:" + $0.uuidString } ?? alertID.map { "alert:" + $0.uuidString } ?? "key:" + key }
-    var key: String { group.describe + (fresh ? " ⟨just became true⟩" : "") }
+    var key: String { group.describe + (fresh ? " ⟨just became true⟩" : "") + crossTag }
+    /// "A crosses above B" parts of the F text (they compile as A > B; the crossing is worked out day by day).
+    var crosses: [(part: String, cond: String, dir: Int)] {
+        guard let q = quick, q.lowercased().contains("crosses") else { return [] }
+        return QuickF.parts(q).compactMap { p in CustomMarks.cross(p).map { (p, $0.cond, $0.dir) } }
+    }
+    private var crossTag: String { let c = crosses; return c.isEmpty ? "" : " ⟨" + c.map(\.part).joined(separator: " · ") + "⟩" }
     static func == (a: FFormula, b: FFormula) -> Bool { a.key == b.key }
     func hash(into h: inout Hasher) { h.combine(key) }
 }
@@ -208,8 +214,20 @@ struct FFormula: Identifiable, Hashable {
         days = shown + [liveKey]
         alsoSkippedBefore = skipsAlso && shown.contains(where: { !storedSet.contains($0) }) ? storedAll.first : nil
         // "just became true" formulas also need the day before the first one shown
+        let anyCross = fs.contains { !$0.orig.crosses.isEmpty }
         let before: [String] = !Self.forward && (fs.contains { $0.orig.fresh } || UserDefaults.standard.bool(forKey: "fmarks.fresh"))
-            ? Array(axisAll.dropLast(shown.count).suffix(Self.freshLookback)) : []
+            ? Array(axisAll.dropLast(shown.count).suffix(Self.freshLookback))
+            : anyCross ? Array(axisAll.dropLast(shown.count).suffix(1)) : []
+        // crossing formulas: the non-cross parts (+ Also require) and each "A > B", tracked from day to day
+        var crossPlan: [String: (plain: FFormula, conds: [(FFormula, Int)])] = [:]
+        for p in fs where !p.orig.crosses.isEmpty {
+            let xs = p.orig.crosses
+            let rest = QuickF.parts(p.orig.quick ?? "").filter { part in !xs.contains { $0.part == part } }.joined(separator: " + ")
+            let g = rest.isEmpty ? FilterGroup() : (Self.group(rest, vm: vm) ?? FilterGroup())
+            let plain = effective(FFormula(name: p.orig.name, source: p.orig.source, group: g))
+            let conds = xs.compactMap { x in Self.group(x.cond, vm: vm).map { (FFormula(name: x.part, source: "", group: $0), x.dir) } }
+            crossPlan[p.eff.key] = (plain, conds)
+        }
         let usedCols: [String: Set<String>] = Dictionary(fs.map { p in (p.eff.key, Self.columns(of: p.eff.group, headers: headers)) },
                                                          uniquingKeysWith: { a, _ in a })
         let evalDays = before + days
@@ -217,13 +235,14 @@ struct FFormula: Identifiable, Hashable {
         task = Task { @MainActor in
             await loadCache()
             var result: [String: [String: [String]?]] = [:]
+            var prevCross: [String: [Set<String>]] = [:]     // each crossing formula's "A > B" sets on the day before
             let current = vm.table
             for (k, d) in evalDays.enumerated() {
                 if Task.isCancelled { break }
                 let isLive = d == liveKey && k == evalDays.count - 1
                 let hasSheet = isLive || storedSet.contains(d)
                 let todo = fs.filter { p in
-                    if !isLive, let c = cache[d + "|" + p.eff.key] { result[p.orig.key, default: [:]][d] = .some(c); return false }
+                    if !isLive, crossPlan[p.eff.key] == nil, let c = cache[d + "|" + p.eff.key] { result[p.orig.key, default: [:]][d] = .some(c); return false }
                     if !hasSheet && !delOnly.contains(p.eff.key) { result[p.orig.key, default: [:]][d] = .some(nil); return false }   // needs a stored sheet
                     return true
                 }
@@ -241,6 +260,23 @@ struct FFormula: Identifiable, Hashable {
                     }
                     for p in todo {
                         guard let t = table else { result[p.orig.key, default: [:]][d] = .some(nil); continue }
+                        if let plan = crossPlan[p.eff.key] {
+                            // nothing besides the crossing (no other parts, no Also require) → every stock
+                            var keep = Set(Self.evaluate(plan.plain, table: t, label: label)
+                                           ?? t.rows.map { $0.text(label).trimmingCharacters(in: .whitespaces).uppercased() })
+                            var now: [Set<String>] = []
+                            for (i, (cf, dir)) in plan.conds.enumerated() {
+                                let a = Set(Self.evaluate(cf, table: t, label: label) ?? [])
+                                now.append(a)
+                                guard let was = prevCross[p.eff.key], i < was.count else { keep = []; continue }
+                                let b = was[i]
+                                let hit: Set<String> = dir > 0 ? a.subtracting(b) : dir < 0 ? b.subtracting(a) : a.symmetricDifference(b)
+                                keep.formIntersection(hit)
+                            }
+                            prevCross[p.eff.key] = now
+                            result[p.orig.key, default: [:]][d] = .some(keep.sorted())
+                            continue
+                        }
                         let r = Self.evaluate(hasSheet ? p.eff : (nseForm[p.eff.key] ?? p.eff), table: t, label: label)
                         if !isLive {
                             if cache.count > 150_000 { cache.removeAll() }    // bounded: re-evaluated on demand

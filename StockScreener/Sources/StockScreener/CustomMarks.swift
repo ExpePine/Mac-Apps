@@ -53,7 +53,7 @@ struct CustomMark: Codable, Identifiable, Equatable {
     }
 
     /// "A crosses above B" (dir 1) · "A crosses below B" (−1) · "A crosses B" (either way, 0) → the condition "A > B".
-    static func cross(_ f: String) -> (cond: String, dir: Int)? {
+    nonisolated static func cross(_ f: String) -> (cond: String, dir: Int)? {
         let re = try? NSRegularExpression(pattern: "^\\s*(.+?)\\s+crosses(?:\\s+(above|below|up|down|over|under))?\\s+(.+?)\\s*$", options: [.caseInsensitive])
         let ns = f as NSString
         guard let m = re?.firstMatch(in: f, range: NSRange(location: 0, length: ns.length)) else { return nil }

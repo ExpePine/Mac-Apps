@@ -58,6 +58,8 @@ enum QuickF {
     }
 
     private static func term(_ t: String, headers: [String]) throws -> String {
+        // "A crosses above B": as a level it's A > B — Formula counts adds the "since the day before" part
+        if let x = CustomMarks.cross(t) { return try term(x.cond, headers: headers) }
         var t = t
         var negate = false
         if t.lowercased().hasPrefix("not ") { negate = true; t = String(t.dropFirst(4)) }
