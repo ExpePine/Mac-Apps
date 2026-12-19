@@ -5,6 +5,7 @@ struct SymbolsView: View {
     @EnvironmentObject var vm: ScreenerViewModel
     @Environment(\.openWindow) private var openWindow
     @State private var input = ""
+    @ObservedObject private var stocklist = StocklistSync.shared
     @State private var selection = Set<String>()
     @State private var hiddenSelection = Set<String>()
     @State private var hideInput = ""
@@ -36,7 +37,9 @@ struct SymbolsView: View {
                 SymbolField(vm: vm, placeholder: "Add NSE symbols — e.g. TCS, INFY, NSE:M&M (comma or space separated)", text: $input, multi: true) { add() }
                 Button("Add") { add() }.keyboardShortcut(.defaultAction).disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
                 if vm.isCheckingSymbols { ProgressView().controlSize(.small); Text("Checking on Yahoo…").font(.caption) }
+                StocklistSetupButton()
             }
+            if let st = stocklist.status { Text(st).font(.caption).foregroundStyle(st.hasPrefix("⚠") ? .red : .green) }
             Text(vm.symbolStatus ?? "Each added symbol is checked on Yahoo; a year of prices, the company name and the industry are filled in, and chart links follow your chart sheet's pattern. Added symbols appear in Data, Filter, Gainers, Sectors, Performance and Charts like sheet rows (their sheet columns stay blank).")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -185,6 +188,7 @@ struct SymbolsView: View {
 
     private func add() {
         vm.addManualSymbols(input)
+        StocklistSync.shared.send(StocklistSync.symbols(input))
         input = ""
     }
 
