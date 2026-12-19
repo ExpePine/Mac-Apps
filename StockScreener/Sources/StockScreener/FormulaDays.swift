@@ -460,6 +460,7 @@ struct FormulaDaysView: View {
     @State private var showCell = false
     @State private var leadMath: LeadMath?
     @State private var showBefore = false
+    @State private var showCheckAll = false
     @State private var saveNote = ""
     @State private var askNote = false
     @State private var showSaved = false
@@ -598,6 +599,10 @@ struct FormulaDaysView: View {
                 }
                 .padding(12)
             }
+        Button("Check all") { showCheckAll = true }
+            .disabled(c.running || fs.isEmpty)
+            .help("Pool every formula's signals by date: on which dates they generally worked, and the hardest dates")
+            .sheet(isPresented: $showCheckAll) { FCheckAllView(counts: c.counts, keys: fs.map(\.key)).environmentObject(vm) }
         Button("Before the moves") { showBefore = true }
             .disabled(leadMath == nil || c.running)
             .help("Reverse view: for every big move, which of your formulas were true just before it")
