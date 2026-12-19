@@ -172,6 +172,12 @@ struct StockScreenerApp: App {
                 .frame(minWidth: 640, minHeight: 420)
         }
 
+        Window("Kill chain", id: "killchain") {
+            KillChainView()
+                .environmentObject(vm)
+                .frame(minWidth: 820, minHeight: 600)
+        }
+
         Window("Profiler", id: "profiler") {
             ProfilerView()
                 .environmentObject(vm)
