@@ -1,6 +1,6 @@
 // QT — Quick Thinker
-// A menu bar app that flashes 10 short prompt cards. You get 3 seconds per card
-// to type the first thing that comes to mind. 10 cards x 3 seconds = 30 seconds.
+// A menu bar app that flashes short prompt cards (10 by default, 5-20 adjustable).
+// You get 3 seconds per card by default (1-10 adjustable) to type your first thought.
 
 import AppKit
 import SwiftUI
@@ -85,8 +85,24 @@ enum Phase {
 }
 
 final class QuickThinkerSession: ObservableObject {
-    static let cardCount = 10
-    static let secondsPerCard: Double = 3
+    static let cardRange = 5...20
+    static let secondsRange = 1...10
+
+    // User-adjustable, remembered between launches.
+    @Published var cardCount: Int {
+        didSet { UserDefaults.standard.set(cardCount, forKey: "cardCount") }
+    }
+    @Published var secondsPerCard: Int {
+        didSet { UserDefaults.standard.set(secondsPerCard, forKey: "secondsPerCard") }
+    }
+
+    init() {
+        let d = UserDefaults.standard
+        let c = d.integer(forKey: "cardCount")
+        let sec = d.integer(forKey: "secondsPerCard")
+        cardCount = Self.cardRange.contains(c) ? c : 10
+        secondsPerCard = Self.secondsRange.contains(sec) ? sec : 3
+    }
 
     @Published var phase: Phase = .idle
     @Published var cards: [String] = []
@@ -101,7 +117,7 @@ final class QuickThinkerSession: ObservableObject {
     var currentPrompt: String { cards.indices.contains(index) ? cards[index] : "" }
 
     func start() {
-        cards = Array(promptBank.shuffled().prefix(Self.cardCount))
+        cards = Array(promptBank.shuffled().prefix(cardCount))
         results = []
         index = 0
         phase = .running
@@ -128,8 +144,9 @@ final class QuickThinkerSession: ObservableObject {
     }
 
     private func tick() {
-        elapsed = min(Date().timeIntervalSince(cardStart), Self.secondsPerCard)
-        if elapsed >= Self.secondsPerCard {
+        let limit = Double(secondsPerCard)
+        elapsed = min(Date().timeIntervalSince(cardStart), limit)
+        if elapsed >= limit {
             advance()
         }
     }
@@ -195,7 +212,7 @@ struct SecondsProgressBar: View {
     let total: Int
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: total > 6 ? 2 : 4) {
             ForEach(0..<total, id: \.self) { i in
                 let fill = max(0, min(1, elapsed - Double(i)))
                 GeometryReader { geo in
@@ -212,9 +229,10 @@ struct SecondsProgressBar: View {
     }
 
     private var barColor: Color {
-        switch elapsed {
-        case ..<1: return .green
-        case ..<2: return .orange
+        let fraction = elapsed / Double(max(total, 1))
+        switch fraction {
+        case ..<(1.0 / 3.0): return .green
+        case ..<(2.0 / 3.0): return .orange
         default: return .red
         }
     }
@@ -258,10 +276,23 @@ struct ContentView: View {
                 .font(.system(size: 36))
                 .foregroundColor(.accentColor)
             Text("Quick Thinker").font(.title2).bold()
-            Text("10 cards. 3 seconds each.\nType the first thing that comes to mind.")
+            Text("Type the first thing that comes to mind.")
                 .multilineTextAlignment(.center)
                 .foregroundColor(.secondary)
                 .font(.callout)
+            VStack(spacing: 6) {
+                Stepper(value: $session.cardCount, in: QuickThinkerSession.cardRange) {
+                    Text("Cards: \(session.cardCount)")
+                }
+                Stepper(value: $session.secondsPerCard, in: QuickThinkerSession.secondsRange) {
+                    Text("Seconds per card: \(session.secondsPerCard)")
+                }
+                Text("Total: \(session.cardCount * session.secondsPerCard) seconds")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
             Button("Start") { session.start() }
                 .keyboardShortcut(.defaultAction)
                 .controlSize(.large)
@@ -279,10 +310,10 @@ struct ContentView: View {
     private var runningView: some View {
         VStack(spacing: 14) {
             HStack {
-                Text("Card \(session.index + 1) of \(QuickThinkerSession.cardCount)")
+                Text("Card \(session.index + 1) of \(session.cards.count)")
                     .font(.caption).foregroundColor(.secondary)
                 Spacer()
-                CardDots(current: session.index, total: QuickThinkerSession.cardCount)
+                CardDots(current: session.index, total: session.cards.count)
             }
 
             Text(session.currentPrompt)
@@ -294,7 +325,7 @@ struct ContentView: View {
                 .id(session.index)
                 .transition(.opacity)
 
-            SecondsProgressBar(elapsed: session.elapsed, total: Int(QuickThinkerSession.secondsPerCard))
+            SecondsProgressBar(elapsed: session.elapsed, total: session.secondsPerCard)
 
             TextField("Type fast…", text: $session.answer)
                 .textFieldStyle(.roundedBorder)
@@ -308,7 +339,7 @@ struct ContentView: View {
 
     private var finishedView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Done! Your 30 seconds:").font(.headline)
+            Text("Done! Your \(session.results.count * session.secondsPerCard) seconds:").font(.headline)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(session.results.enumerated()), id: \.element.id) { i, r in

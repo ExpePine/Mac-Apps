@@ -5,6 +5,8 @@ A ⚡ icon in the menu bar. Click it, press **Start**, and QT flashes **10 short
 comes to mind — 30 seconds in total. A three-segment progress bar fills one segment per
 second (green → orange → red), and the card moves on by itself when time runs out.
 
+- On the start screen, set the number of cards (5–20, default 10) and seconds per
+  card (1–10, default 3). QT remembers your choice.
 - Press Return to move to the next card early.
 - Closing the popup mid-round cancels the round.
 - At the end you see all 10 answers and can copy them. Each round is appended to
