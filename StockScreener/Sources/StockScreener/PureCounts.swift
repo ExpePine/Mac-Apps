@@ -9,6 +9,7 @@ struct PureStudy: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var conds: [PureCond] = []
+    var fresh: Bool? = nil        // count a stock only on the day the condition first became true (false the day before)
 }
 
 struct PureCond: Codable, Identifiable, Equatable {
@@ -32,11 +33,19 @@ struct PureCond: Codable, Identifiable, Equatable {
         var seen = Set<String>()
         return studies.flatMap(\.conds).filter { seen.insert($0.text).inserted }
     }
+    /// Where a condition's counts are kept: "new|" + text when its study counts first-true days only.
+    func key(_ text: String, fresh: Bool) -> String { fresh ? "new|" + text : text }
+    func key(_ c: PureCond) -> String { key(c.text, fresh: studies[currentIndex].fresh == true) }
+    private var allKeys: [(key: String, text: String, fresh: Bool)] {
+        var seen = Set<String>()
+        return studies.flatMap { st in st.conds.map { (key: key($0.text, fresh: st.fresh == true), text: $0.text, fresh: st.fresh == true) } }
+            .filter { seen.insert($0.key).inserted }
+    }
     func addStudy() { let st = PureStudy(name: "Study \(studies.count + 1)"); studies.append(st); currentID = st.id }
     func removeStudy(_ id: UUID) {
         guard studies.count > 1 else { return }
         studies.removeAll { $0.id == id }; currentID = studies.first?.id
-        let live = Set(allConds.map(\.text)); counts = counts.filter { live.contains($0.key) }; save()
+        let live = Set(allKeys.map(\.key)); counts = counts.filter { live.contains($0.key) }; save()
     }
     @Published private(set) var counts: [String: [String: Int]] = [:]     // condition text → day → stocks (missing = no data)
     @Published private(set) var errors: [String: String] = [:]
@@ -79,7 +88,7 @@ struct PureCond: Codable, Identifiable, Equatable {
     }
     func remove(_ c: PureCond) {
         conds.removeAll { $0.id == c.id }
-        if !allConds.contains(where: { $0.text == c.text }) { counts[c.text] = nil }
+        let live = Set(allKeys.map(\.key)); counts = counts.filter { live.contains($0.key) }
         save()
     }
     func recountAll() { counts = [:]; update() }
@@ -93,17 +102,17 @@ struct PureCond: Codable, Identifiable, Equatable {
         guard let latest = axis.last else { return }
         let current = vm.table
         // each condition → (non-cross part as a Formula, [(cross condition Formula, direction)])
-        struct Plan { let text: String; let plain: String?; let crosses: [(String, Int)] }
+        struct Plan { let text: String; let fresh: Bool; let plain: String?; let crosses: [(String, Int)] }
         var plans: [Plan] = []
         errors = [:]
-        for c in allConds {
+        for c in allKeys {
             let parts = QuickF.parts(c.text)
             let xs = parts.compactMap { CustomMarks.cross($0) }
             let rest = parts.filter { CustomMarks.cross($0) == nil }.joined(separator: " + ")
             do {
                 let plain = rest.isEmpty ? nil : try QuickF.formula(rest, headers: current.headers)
                 let cx = try xs.map { (try QuickF.formula($0.cond, headers: current.headers), $0.dir) }
-                plans.append(Plan(text: c.text, plain: plain, crosses: cx))
+                plans.append(Plan(text: c.key, fresh: c.fresh && plain != nil, plain: plain, crosses: cx))
             } catch { errors[c.text] = "\(error)" }
         }
         guard !plans.isEmpty else { return }
@@ -111,7 +120,7 @@ struct PureCond: Codable, Identifiable, Equatable {
         let used = FormulaDaysCenter.columns(of: .formula(all), headers: current.headers)
         let delCols = Set(used.filter { ScreenerViewModel.isDeliveryColumn($0) })
         let sheetCols = !used.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) }
-        let needCross = plans.contains { !$0.crosses.isEmpty }
+        let needCross = plans.contains { !$0.crosses.isEmpty || $0.fresh }
         let todo = axis.filter { d in d == latest || plans.contains { counts[$0.text]?[d] == nil } }
         guard !todo.isEmpty else { return }
         progress = 0
@@ -139,6 +148,7 @@ struct PureCond: Codable, Identifiable, Equatable {
                     prevSets = [:]
                     if let i = axis.firstIndex(of: d), i > 0, let tp = await table(axis[i - 1]) {
                         for p in plans where !p.crosses.isEmpty { prevSets[p.text] = p.crosses.map { set($0.0, tp) } }
+                        for p in plans where p.fresh { if let f = p.plain { prevSets["plain|" + p.text] = [set(f, tp)] } }
                     }
                 }
                 guard let t = await table(d) else { prevDay = nil; continue }
@@ -146,6 +156,11 @@ struct PureCond: Codable, Identifiable, Equatable {
                     var keep = p.plain.map { set($0, t) } ?? Set(t.rows.map { $0.text(label).trimmingCharacters(in: .whitespaces).uppercased() })
                     var now: [Set<String>] = []
                     var known = true
+                    if p.fresh {                                   // first became true: true today, not the day before
+                        let today = keep
+                        if let was = prevSets["plain|" + p.text]?.first { keep.subtract(was) } else { known = false }
+                        prevSets["plain|" + p.text] = [today]
+                    }
                     for (i, (f, dir)) in p.crosses.enumerated() {
                         let a = set(f, t)
                         now.append(a)
@@ -189,7 +204,7 @@ struct PureCountsView: View {
     private static let fmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "Asia/Kolkata"); return f }()
 
     var body: some View {
-        let shown = pc.conds.filter(\.on).map(\.text)
+        let shown = pc.conds.filter(\.on).map { pc.key($0) }
         let pts: [Pt] = shown.flatMap { c in
             (pc.counts[c] ?? [:]).compactMap { k, n in Self.fmt.date(from: k).map { Pt(cond: c, day: $0, key: k, n: n) } }
         }.sorted { $0.day < $1.day }
@@ -211,6 +226,10 @@ struct PureCountsView: View {
                         }
                     }
                 }
+                Toggle("Only first day true", isOn: Binding(get: { pc.studies[pc.currentIndex].fresh == true },
+                                                             set: { pc.studies[pc.currentIndex].fresh = $0; pc.update() }))
+                    .toggleStyle(.checkbox).font(.caption)
+                    .help("Count a stock only on the day the condition became true (it wasn't true the trading day before)")
                 Button { pc.addStudy() } label: { Label("New study", systemImage: "plus") }
             }
             .popover(isPresented: Binding(get: { renameID != nil }, set: { if !$0 { renameID = nil } })) {
@@ -256,7 +275,7 @@ struct PureCountsView: View {
                         Text(c.text).font(.body.monospaced())
                         if let e = pc.errors[c.text] { Text(e).font(.caption).foregroundStyle(.red) }
                         Spacer()
-                        let latest = pc.counts[c.text]?.max { $0.key < $1.key }
+                        let latest = pc.counts[pc.key(c)]?.max { $0.key < $1.key }
                         Text(latest.map { "\($0.value) on \($0.key)" } ?? "—").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         Button(role: .destructive) { pc.remove(c) } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
                     }
@@ -269,7 +288,7 @@ struct PureCountsView: View {
                 Spacer()
                 Button("Statistics") { showStats = true }.font(.caption).disabled(pc.conds.isEmpty)
                     .sheet(isPresented: $showStats) {
-                        PureStatsView(series: pc.conds.filter(\.on).map { c in (c.text, (pc.counts[c.text] ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }) })
+                        PureStatsView(series: pc.conds.filter(\.on).map { c in (c.text, (pc.counts[pc.key(c)] ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }) })
                     }
                 Button("Recount all") { pc.recountAll() }.font(.caption)
             }
