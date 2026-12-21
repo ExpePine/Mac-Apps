@@ -325,6 +325,7 @@ struct LWChartData: Encodable {
             let volSm = DeliverySignal.avg(vol, DeliveryColumns.hiSma, ema: DeliveryMetric.signalIsEMA)  // VOLSMA = percentrank of this
             func put(_ k: String, _ e: Int, _ t: String) { d.trend["t:" + k, default: [:]][s.days[e]] = t }
             for e in gl.indices where e < s.days.count {
+                if let v = VarStore.rate(s.symbol.uppercased(), s.days[e]) { put("VAR", e, VarStore.legend(v)) }
                 if e < vds.count, vds[e] > 0 {
                     put("VD", e, String(format: "VD %.2f", vds[e]))
                     if let r = DeliveryColumns.percentRank(vds, length: 300, at: e) { put("VDP", e, String(format: "VDP %.0f", r)) }
@@ -822,7 +823,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
       var mk=tk||((last.dsmac&&last.dsmac.length)?last.dsmac[last.dsmac.length-1].time:null);
       if(last.hiChg&&mk&&last.hiChg[mk]) P.hichg=sp('hichg','#FFD54F',last.hiChg[mk]);
       if(last.lineGrow&&mk&&last.lineGrow[mk]) P.linegrow=sp('linegrow','#FFAB40',last.lineGrow[mk]);
-      var TK=['VD','VDP','VOLSMA','HI_STEPS','HI_CLIMB','LINE_STEPS','LINE_CLIMB','PRESSURE','LINE_STEPS_PRANK','PRICE_LINE_PR','LINE_CLIMB_PRANK','PRICE_CHANGE_PRANK'].map(function(x){return 't:'+x;});
+      var TK=['VAR','VD','VDP','VOLSMA','HI_STEPS','HI_CLIMB','LINE_STEPS','LINE_CLIMB','PRESSURE','LINE_STEPS_PRANK','PRICE_LINE_PR','LINE_CLIMB_PRANK','PRICE_CHANGE_PRANK'].map(function(x){return 't:'+x;});
       if(last.trend&&mk) TK.forEach(function(k){ var t=last.trend[k]; if(t&&t[mk]) P[k]=sp(k,'#69F0AE',t[mk]); });
       if(last.mLegend&&mk&&last.mLegend[mk]){ var ml=last.mLegend[mk]; Object.keys(ml).forEach(function(k){ P[k]=sp(k,(k.indexOf('w:')===0?'#CE93D8':'#FFB74D'),ml[k]); }); }
       if(last.dayLegend) P.dayvals=sp('dayvals','#80CBC4',last.dayLegend);
@@ -1236,7 +1237,7 @@ struct ChartStyle: Codable, Equatable {
         ("w:Z_PRANK", "W_Z_PRANK", "#CE93D8"), ("w:DEAL_PRANK", "W_DEAL_PRANK", "#CE93D8"),
         ("hichg", "HI_CHG % + days since a step up above the HI_CHG_DAYS setting", "#FFD54F"),
         ("linegrow", "LINE_GROW: smooth line ÷ smooth line N days ago (N in the LINE_GROW column's ▼)", "#FFAB40"),
-        ("t:VD", "VD = volume ÷ delivered qty", "#69F0AE"), ("t:VDP", "VDP = percentrank(VD, 300)", "#69F0AE"), ("t:VOLSMA", "VOLSMA = DELSMA on traded volume", "#69F0AE"),
+        ("t:VAR", "VaR · ELM · margin % (NSE Clearing, last 60 days)", "#69F0AE"), ("t:VD", "VD = volume ÷ delivered qty", "#69F0AE"), ("t:VDP", "VDP = percentrank(VD, 300)", "#69F0AE"), ("t:VOLSMA", "VOLSMA = DELSMA on traded volume", "#69F0AE"),
         ("t:HI_STEPS", "HI_STEPS (N in the column's ▼)", "#69F0AE"), ("t:HI_CLIMB", "HI_CLIMB %", "#69F0AE"),
         ("t:LINE_STEPS", "LINE_STEPS", "#69F0AE"), ("t:LINE_CLIMB", "LINE_CLIMB %", "#69F0AE"), ("t:PRESSURE", "PRESSURE", "#69F0AE"),
         ("t:LINE_STEPS_PRANK", "LINE_STEPS_PRANK", "#69F0AE"), ("t:PRICE_LINE_PR", "PRICE_LINE_PR", "#69F0AE"),
