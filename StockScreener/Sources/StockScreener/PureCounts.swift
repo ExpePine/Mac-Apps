@@ -175,6 +175,7 @@ struct PureCountsView: View {
     @State private var input = ""
     @State private var hover: String?
     @State private var renameID: UUID?
+    @State private var showStats = false
     @State private var renameText = ""
 
     private func rename() {
@@ -266,6 +267,10 @@ struct PureCountsView: View {
                 Text("Updates by itself when new data arrives. NSE delivery columns are counted on every trading day; conditions with sheet columns only on days with a saved sheet.")
                     .font(.caption2).foregroundStyle(.secondary)
                 Spacer()
+                Button("Statistics") { showStats = true }.font(.caption).disabled(pc.conds.isEmpty)
+                    .sheet(isPresented: $showStats) {
+                        PureStatsView(series: pc.conds.filter(\.on).map { c in (c.text, (pc.counts[c.text] ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }) })
+                    }
                 Button("Recount all") { pc.recountAll() }.font(.caption)
             }
         }
@@ -273,5 +278,96 @@ struct PureCountsView: View {
         .onAppear { pc.vm = vm; pc.update() }
         .onChange(of: dc.revision) { _ in pc.update() }
         .onChange(of: vm.table.rows.count) { _ in pc.update() }
+    }
+}
+
+/// Statistics of the study's counts: level, spread, where today sits, trend, persistence, spikes, and how the
+/// conditions move together.
+struct PureStatsView: View {
+    @Environment(\.dismiss) private var dismiss
+    let series: [(String, [(String, Int)])]      // condition → (day, count) ascending
+
+    struct S {
+        let n: Int, mean: Double, median: Double, sd: Double, minV: Int, minDay: String, maxV: Int, maxDay: String
+        let last: Int, lastDay: String, pctRank: Double, chg22: Double?, ac1: Double?, spikes: Int, lastSpike: String?, zeroShare: Double
+    }
+
+    static func stats(_ s: [(String, Int)]) -> S? {
+        guard let lastP = s.last, s.count >= 3 else { return nil }
+        let v = s.map { Double($0.1) }
+        let n = v.count, mean = v.reduce(0, +) / Double(n)
+        let sd = (v.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(n - 1)).squareRoot()
+        let sorted = v.sorted()
+        let median = n % 2 == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2
+        let mn = s.min { $0.1 < $1.1 }!, mx = s.max { $0.1 < $1.1 }!
+        let pr = Double(v.dropLast().filter { $0 <= v[n - 1] }.count) / Double(max(1, n - 1)) * 100
+        let chg: Double? = n > 22 ? v[n - 1] - v[n - 23] : nil
+        var ac: Double?
+        if sd > 0 {
+            var c = 0.0
+            for i in 1..<n { c += (v[i] - mean) * (v[i - 1] - mean) }
+            ac = c / (Double(n - 1) * sd * sd)
+        }
+        let cut = mean + 2 * sd
+        let spikes = s.filter { Double($0.1) > cut && sd > 0 }
+        return S(n: n, mean: mean, median: median, sd: sd, minV: mn.1, minDay: mn.0, maxV: mx.1, maxDay: mx.0,
+                 last: lastP.1, lastDay: lastP.0, pctRank: pr, chg22: chg, ac1: ac, spikes: spikes.count,
+                 lastSpike: spikes.last?.0, zeroShare: Double(v.filter { $0 == 0 }.count) / Double(n))
+    }
+
+    /// Pearson correlation of two conditions' counts on the days both have.
+    static func corr(_ a: [(String, Int)], _ b: [(String, Int)]) -> Double? {
+        let bm = Dictionary(b.map { ($0.0, Double($0.1)) }, uniquingKeysWith: { x, _ in x })
+        let pairs = a.compactMap { p in bm[p.0].map { (Double(p.1), $0) } }
+        guard pairs.count >= 5 else { return nil }
+        let mx = pairs.map(\.0).reduce(0, +) / Double(pairs.count), my = pairs.map(\.1).reduce(0, +) / Double(pairs.count)
+        var sxy = 0.0, sxx = 0.0, syy = 0.0
+        for (x, y) in pairs { sxy += (x - mx) * (y - my); sxx += (x - mx) * (x - mx); syy += (y - my) * (y - my) }
+        return sxx > 0 && syy > 0 ? sxy / (sxx * syy).squareRoot() : nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack { Text("Statistics").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(series, id: \.0) { item in
+                        if let st = Self.stats(item.1) { card(item.0, st) }
+                    }
+                    if series.count > 1 {
+                        Text("How the conditions move together (correlation of daily counts: +1 rise and fall together, 0 unrelated, −1 opposite)")
+                            .font(.caption.bold())
+                        ForEach(0..<series.count, id: \.self) { i in
+                            ForEach((i + 1)..<series.count, id: \.self) { j in
+                                let c = Self.corr(series[i].1, series[j].1)
+                                Text("\(series[i].0)  ↔  \(series[j].0):  \(c.map { String(format: "%+.2f", $0) } ?? "—")")
+                                    .font(.caption.monospaced())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(minWidth: 620, minHeight: 460)
+    }
+
+    private func card(_ name: String, _ s: S) -> some View {
+        let z = s.sd > 0 ? (Double(s.last) - s.mean) / s.sd : 0
+        let read = z > 1.5 ? "unusually high today" : z < -1.5 ? "unusually low today" : "about normal today"
+        let persist = (s.ac1 ?? 0) > 0.7 ? "slow-moving: a high count tends to stay high for days"
+            : (s.ac1 ?? 0) > 0.3 ? "somewhat persistent" : "jumpy: day-to-day counts change a lot"
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(name).font(.body.monospaced().bold())
+            Text("Today (\(s.lastDay)): \(s.last) stocks — higher than \(Int(s.pctRank.rounded()))% of the \(s.n - 1) earlier days · \(read) (z \(String(format: "%+.1f", z)))")
+            Text("Typical: average \(String(format: "%.1f", s.mean)) · median \(String(format: "%.0f", s.median)) · spread ±\(String(format: "%.1f", s.sd))")
+            Text("Range: lowest \(s.minV) on \(s.minDay) · highest \(s.maxV) on \(s.maxDay)" + (s.zeroShare > 0 ? " · zero on \(Int((s.zeroShare * 100).rounded()))% of days" : ""))
+            Text("Last 22 days: " + (s.chg22.map { String(format: "%+.0f stocks", $0) } ?? "—") + " · persistence \(s.ac1.map { String(format: "%.2f", $0) } ?? "—") — \(persist)")
+            Text("Spikes (above average + 2× spread): \(s.spikes) days" + (s.lastSpike.map { " · last on \($0)" } ?? ""))
+        }
+        .font(.caption)
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
     }
 }
