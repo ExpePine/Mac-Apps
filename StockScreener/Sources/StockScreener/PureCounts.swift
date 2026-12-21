@@ -86,7 +86,7 @@ struct PureCond: Codable, Identifiable, Equatable {
         guard !todo.isEmpty else { return }
         progress = 0
         task = Task { @MainActor in
-            func table(_ d: String) async -> SheetTable? {
+            @MainActor func table(_ d: String) async -> SheetTable? {
                 var t = current
                 if d != latest {
                     if stored.contains(d) {
@@ -96,7 +96,7 @@ struct PureCond: Codable, Identifiable, Equatable {
                 }
                 return delCols.isEmpty ? t : vm.withDeliveryValues(t, asOf: d, only: delCols)
             }
-            func set(_ f: String, _ t: SheetTable) -> Set<String> {
+            @MainActor func set(_ f: String, _ t: SheetTable) -> Set<String> {
                 guard let p = try? Formula.compile(f, table: t).predicate else { return [] }
                 return Set(t.rows.filter(p).map { $0.text(label).trimmingCharacters(in: .whitespaces).uppercased() })
             }
