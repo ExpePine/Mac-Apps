@@ -52,12 +52,26 @@ enum VarStore {
         return out
     }
 
-    /// Download the newest days that aren't on disk yet (up to `backfill` trading days back).
-    static func update(days: [String], backfill: Int = 60) async {
+    /// How many trading days back to fetch (Settings: "var.backfill", default 500).
+    static var backfill: Int { UserDefaults.standard.object(forKey: "var.backfill") as? Int ?? 500 }
+
+    /// Days NSE didn't have (kept so they aren't asked for again; the newest 10 days are always retried).
+    private static var missingURL: URL { folder.appendingPathComponent("missing.txt") }
+    private static func missing() -> Set<String> {
+        Set(((try? String(contentsOf: missingURL, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
+    }
+
+    /// Download the newest days that aren't on disk yet (up to `backfill` trading days back), newest first.
+    /// Stops after 20 days in a row that NSE doesn't have — its archive likely ends there.
+    static func update(days: [String]) async {
         loadOnce()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let want = days.suffix(backfill).reversed().filter { !has($0) }
-        var got = 0, failed = 0
+        let recent = Set(days.suffix(10))
+        var gone = missing()
+        let want = days.suffix(backfill).reversed().filter { !has($0) && (recent.contains($0) || !gone.contains($0)) }
+        guard !want.isEmpty else { return }
+        await note("VaR", "downloading NSE VaR files: \(want.count) day(s) to fetch")
+        var got = 0, failed = 0, run = 0
         for d in want {
             let p = d.split(separator: "-")
             guard p.count == 3 else { continue }
@@ -72,15 +86,24 @@ enum VarStore {
             if rates.count > 100 {
                 if let j = try? JSONEncoder().encode(rates) { try? j.write(to: folder.appendingPathComponent(d + ".json"), options: .atomic) }
                 keep(d, rates)
-                got += 1
+                got += 1; run = 0
             } else {
-                failed += 1
-                if failed >= 5 && got == 0 { break }             // NSE refusing or the address moved: try again next time
+                failed += 1; run += 1
+                if !recent.contains(d) { gone.insert(d) }
+                if run >= 20 { break }
             }
+            if (got + failed) % 25 == 0 { await note("VaR", "\(got) day(s) downloaded, \(failed) not available so far") }
             try? await Task.sleep(nanoseconds: 400_000_000)
         }
-        status = want.isEmpty ? "" : "VaR: \(got) day(s) downloaded" + (failed > 0 ? ", \(failed) not available" : "")
+        try? gone.sorted().joined(separator: "\n").write(to: missingURL, atomically: true, encoding: .utf8)
+        let oldest = byDayKeys().min() ?? "—"
+        status = "VaR: \(got) day(s) downloaded, \(failed) not available from NSE" + (run >= 20 ? " (NSE's archive seems to end around here)" : "")
+            + " · on disk back to \(oldest)"
+        await note("VaR", status)
     }
+
+    private static func byDayKeys() -> [String] { lock.lock(); defer { lock.unlock() }; return Array(byDay.keys) }
+    @MainActor private static func note(_ src: String, _ t: String) { AppActivity.shared.note(src, t) }
 
     static func legend(_ r: Rate) -> String {
         var s = String(format: "VaR %.2f%%", r.varMargin)
