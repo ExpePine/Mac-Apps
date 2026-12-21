@@ -5,6 +5,12 @@ import Combine
 /// Pure counts: for each condition you type (e.g. HI_STEPS = 1, or LINE_STEPS crosses above HI_STEPS), how many
 /// stocks met it on each past day — one line per condition on one chart. Counts are kept on disk and only new days
 /// (plus the latest day) are worked out when fresh data arrives.
+struct PureStudy: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var conds: [PureCond] = []
+}
+
 struct PureCond: Codable, Identifiable, Equatable {
     var id = UUID()
     var text: String
@@ -13,7 +19,25 @@ struct PureCond: Codable, Identifiable, Equatable {
 
 @MainActor final class PureCountsCenter: ObservableObject {
     static let shared = PureCountsCenter()
-    @Published var conds: [PureCond] = [] { didSet { if conds != oldValue { save() } } }
+    /// Studies: named sets of conditions, each its own chart (counts are shared, so a condition in two studies is counted once).
+    @Published var studies: [PureStudy] = [PureStudy(name: "Study 1")] { didSet { if studies != oldValue { save() } } }
+    @Published var currentID: UUID?
+    var currentIndex: Int { studies.firstIndex { $0.id == currentID } ?? 0 }
+    /// The conditions of the study on screen.
+    var conds: [PureCond] {
+        get { studies.isEmpty ? [] : studies[currentIndex].conds }
+        set { if studies.isEmpty { studies = [PureStudy(name: "Study 1")] }; studies[currentIndex].conds = newValue }
+    }
+    private var allConds: [PureCond] {
+        var seen = Set<String>()
+        return studies.flatMap(\.conds).filter { seen.insert($0.text).inserted }
+    }
+    func addStudy() { let st = PureStudy(name: "Study \(studies.count + 1)"); studies.append(st); currentID = st.id }
+    func removeStudy(_ id: UUID) {
+        guard studies.count > 1 else { return }
+        studies.removeAll { $0.id == id }; currentID = studies.first?.id
+        let live = Set(allConds.map(\.text)); counts = counts.filter { live.contains($0.key) }; save()
+    }
     @Published private(set) var counts: [String: [String: Int]] = [:]     // condition text → day → stocks (missing = no data)
     @Published private(set) var errors: [String: String] = [:]
     @Published private(set) var progress: Double?
@@ -26,11 +50,13 @@ struct PureCond: Codable, Identifiable, Equatable {
     private static var url: URL {
         HistoryStore.folder.deletingLastPathComponent().appendingPathComponent("pure_counts.json")
     }
-    private struct Disk: Codable { var conds: [PureCond]; var counts: [String: [String: Int]]; var sig: String }
+    private struct Disk: Codable { var conds: [PureCond]?; var studies: [PureStudy]?; var counts: [String: [String: Int]]; var sig: String }
 
     init() {
         if let d = try? Data(contentsOf: Self.url), let disk = try? JSONDecoder().decode(Disk.self, from: d) {
-            conds = disk.conds
+            let st = disk.studies ?? [PureStudy(name: "Study 1", conds: disk.conds ?? [])]
+            studies = st.isEmpty ? [PureStudy(name: "Study 1")] : st
+            currentID = studies.first?.id
             counts = disk.sig == FormulaDaysCenter.definitionSignature ? disk.counts : [:]
         }
         // keep counting new days even with the window closed
@@ -38,7 +64,7 @@ struct PureCond: Codable, Identifiable, Equatable {
             .sink { [weak self] _ in Task { @MainActor in self?.update() } }
     }
     private func save() {
-        let disk = Disk(conds: conds, counts: counts, sig: FormulaDaysCenter.definitionSignature)
+        let disk = Disk(conds: nil, studies: studies, counts: counts, sig: FormulaDaysCenter.definitionSignature)
         if let d = try? JSONEncoder().encode(disk) {
             try? FileManager.default.createDirectory(at: Self.url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? d.write(to: Self.url, options: .atomic)
@@ -51,7 +77,11 @@ struct PureCond: Codable, Identifiable, Equatable {
         conds.append(PureCond(text: t))
         update()
     }
-    func remove(_ c: PureCond) { conds.removeAll { $0.id == c.id }; counts[c.text] = nil; save() }
+    func remove(_ c: PureCond) {
+        conds.removeAll { $0.id == c.id }
+        if !allConds.contains(where: { $0.text == c.text }) { counts[c.text] = nil }
+        save()
+    }
     func recountAll() { counts = [:]; update() }
 
     /// Count every day that's missing for any condition, and always the latest day.
@@ -66,7 +96,7 @@ struct PureCond: Codable, Identifiable, Equatable {
         struct Plan { let text: String; let plain: String?; let crosses: [(String, Int)] }
         var plans: [Plan] = []
         errors = [:]
-        for c in conds {
+        for c in allConds {
             let parts = QuickF.parts(c.text)
             let xs = parts.compactMap { CustomMarks.cross($0) }
             let rest = parts.filter { CustomMarks.cross($0) == nil }.joined(separator: " + ")
@@ -144,6 +174,15 @@ struct PureCountsView: View {
     @ObservedObject private var dc = DeliveryCenter.shared
     @State private var input = ""
     @State private var hover: String?
+    @State private var renameID: UUID?
+    @State private var renameText = ""
+
+    private func rename() {
+        if let id = renameID, let i = pc.studies.firstIndex(where: { $0.id == id }), !renameText.trimmingCharacters(in: .whitespaces).isEmpty {
+            pc.studies[i].name = renameText.trimmingCharacters(in: .whitespaces)
+        }
+        renameID = nil
+    }
 
     private struct Pt: Identifiable { let cond: String; let day: Date; let key: String; let n: Int; var id: String { cond + key } }
     private static let fmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "Asia/Kolkata"); return f }()
@@ -154,6 +193,31 @@ struct PureCountsView: View {
             (pc.counts[c] ?? [:]).compactMap { k, n in Self.fmt.date(from: k).map { Pt(cond: c, day: $0, key: k, n: n) } }
         }.sorted { $0.day < $1.day }
         VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(pc.studies) { st in
+                            let on = st.id == pc.studies[pc.currentIndex].id
+                            Button { pc.currentID = st.id } label: {
+                                Text("\(st.name) (\(st.conds.count))").padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(on ? Color.accentColor.opacity(0.3) : Color.secondary.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Rename…") { renameID = st.id; renameText = st.name }
+                                Button("Delete study", role: .destructive) { pc.removeStudy(st.id) }.disabled(pc.studies.count < 2)
+                            }
+                        }
+                    }
+                }
+                Button { pc.addStudy() } label: { Label("New study", systemImage: "plus") }
+            }
+            .popover(isPresented: Binding(get: { renameID != nil }, set: { if !$0 { renameID = nil } })) {
+                HStack {
+                    TextField("Study name", text: $renameText).frame(width: 200).onSubmit(rename)
+                    Button("Rename", action: rename).keyboardShortcut(.defaultAction)
+                }.padding(10)
+            }
             HStack {
                 FormulaField(columns: vm.table.headers, placeholder: "HI_STEPS = 1   ·   LINE_STEPS crosses above HI_STEPS   ·   A + B (= and)", text: $input) { pc.add(input); input = "" }
                 Button("Add") { pc.add(input); input = "" }.keyboardShortcut(.defaultAction)
@@ -185,7 +249,7 @@ struct PureCountsView: View {
                 }
             }
             List {
-                ForEach($pc.conds) { $c in
+                ForEach($pc.studies[pc.currentIndex].conds) { $c in
                     HStack {
                         Toggle("", isOn: $c.on).labelsHidden()
                         Text(c.text).font(.body.monospaced())
