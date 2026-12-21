@@ -178,6 +178,12 @@ struct StockScreenerApp: App {
                 .frame(minWidth: 820, minHeight: 600)
         }
 
+        Window("Pure counts", id: "purecounts") {
+            PureCountsView()
+                .environmentObject(vm)
+                .frame(minWidth: 760, minHeight: 520)
+        }
+
         Window("Profiler", id: "profiler") {
             ProfilerView()
                 .environmentObject(vm)

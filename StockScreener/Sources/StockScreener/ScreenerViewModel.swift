@@ -210,6 +210,7 @@ final class ScreenerViewModel: ObservableObject {
         FindRouter.install()
         Airplane.install()
         CustomMarks.shared.vm = self
+        PureCountsCenter.shared.vm = self
     }
 
     // MARK: Data source
