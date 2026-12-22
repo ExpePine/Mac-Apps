@@ -207,34 +207,62 @@ struct MBCompareView: View {
     }
 }
 
-/// Type a symbol, pick one of its multibagger months.
+/// Type a symbol: matching multibaggers drop down as you type (symbol · month · gain); click one to show it.
 struct MBEventPicker: View {
     @ObservedObject private var mb = MultibaggerCenter.shared
     @Binding var selection: MBEvent.ID?
     @State private var query = ""
+    @State private var open = false
 
     var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces).uppercased()
-        let hits = q.isEmpty ? [] : Array(mb.events.filter { $0.symbol.hasPrefix(q) }.sorted { $0.month > $1.month }.prefix(60))
+        let starts = mb.events.filter { $0.symbol.hasPrefix(q) }
+        let hits = q.isEmpty ? [] : Array((starts.isEmpty ? mb.events.filter { $0.symbol.contains(q) } : starts)
+            .sorted { $0.symbol != $1.symbol ? $0.symbol < $1.symbol : $0.month > $1.month }.prefix(40))
         HStack {
-            TextField("Stock…", text: $query).frame(width: 110)
-            Picker("", selection: $selection) {
-                Text(selection.flatMap { id in mb.events.first { $0.id == id }.map { "\($0.symbol) · \($0.monthTitle)" } } ?? "—").tag(selection)
-                ForEach(hits) { e in Text("\(e.symbol) · \(e.monthTitle) · \(String(format: "%+.0f%%", e.gain))").tag(Optional(e.id)) }
+            TextField("Stock… (type to search)", text: $query)
+                .frame(width: 180)
+                .onChange(of: query) { _ in open = !query.isEmpty }
+                .onSubmit { if let e = hits.first { pick(e) } }
+                .popover(isPresented: $open, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if hits.isEmpty { Text("No multibagger for “\(q)”").padding(8).foregroundStyle(.secondary) }
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(hits) { e in
+                                    Button { pick(e) } label: {
+                                        HStack {
+                                            Text(e.symbol).bold().frame(width: 120, alignment: .leading)
+                                            Text(e.monthTitle).frame(width: 80, alignment: .leading)
+                                            Text(String(format: "%+.0f%%", e.gain)).foregroundStyle(.green).monospacedDigit()
+                                        }
+                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .frame(width: 300, height: min(320, CGFloat(max(1, hits.count)) * 24 + 8))
+                    }
+                }
+            if let e = selection.flatMap({ id in mb.events.first { $0.id == id } }) {
+                Text("\(e.symbol) · \(e.monthTitle)").font(.caption).foregroundStyle(.secondary)
             }
-            .labelsHidden()
+            Spacer()
         }
         .controlSize(.small)
     }
-}
 
+    private func pick(_ e: MBEvent) { selection = e.id; query = ""; open = false }
+}
 
 /// One side's band: your conditions as buttons — tap the ones you can see in this chart. "▶ Flash" shows them
 /// one at a time for a second or two; tap while it's up if it's there.
 struct MBPickBand: View {
     @ObservedObject private var cmp = MBCompare.shared
     let eventID: String
-    @AppStorage("mbcmp.flashSecs") private var secs = 1.5
+    @AppStorage("mbcmp.flashSecs2") private var secs = 3.0
     @State private var flashing: Int?          // index of the condition on show
     @State private var timer: Timer?
 
@@ -272,7 +300,7 @@ struct MBPickBand: View {
                 }
                 Button { start() } label: { Label("Flash", systemImage: "play.fill") }.disabled(cmp.conds.isEmpty)
                     .help("Show the conditions one by one for \(String(format: "%.1f", secs)) s each — tap the ones you see in this chart")
-                Stepper(String(format: "%.1f s", secs), value: $secs, in: 0.5...5, step: 0.5).fixedSize()
+                Stepper(String(format: "%.1f s each", secs), value: $secs, in: 0.5...10, step: 0.5).fixedSize()
             }
         }
         .controlSize(.small)

@@ -1006,9 +1006,27 @@ struct DeliveryColumns {
         Task {
             let days = DeliveryFiles.days()
             let recent = Array(days.suffix(DeliveryBook.memoryDays))
+            // same files (names, sizes, times) and same renames as the last build → nothing to rebuild
+            let sig = await Task.detached(priority: .userInitiated) { () -> String in
+                let fm = FileManager.default
+                var h = Hasher()
+                for d in recent {
+                    let a = try? fm.attributesOfItem(atPath: DeliveryFiles.url(d).path)
+                    h.combine(d); h.combine((a?[.size] as? NSNumber)?.intValue ?? 0)
+                    h.combine((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
+                }
+                h.combine(SymbolRenames.shared.aliases.sorted { $0.key < $1.key }.map { $0.key + ">" + $0.value })
+                return "\(recent.count)|\(h.finalize())"
+            }.value
+            if sig == self.builtSig, !self.book.days.isEmpty {
+                self.isLoading = false
+                if self.reloadAgain { self.reloadAgain = false; self.reload() }
+                return
+            }
             let b = await Task.detached(priority: .userInitiated) { DeliveryBook.build(days: recent, load: DeliveryFiles.load) }.value
             let cols = await Task.detached(priority: .userInitiated) { DeliveryColumns.all(b) }.value
             self.book = b
+            self.builtSig = sig
             self.storedDays = days
             self.columns = cols
             self.isLoading = false
@@ -1028,6 +1046,7 @@ struct DeliveryColumns {
         }
     }
     private var repairedThisSession = false
+    private var builtSig = ""
 
     /// Weekdays from today back until `target` trading days are covered (holidays allowed for), newest first.
     private func wantedDays(target: Int) -> [String] {

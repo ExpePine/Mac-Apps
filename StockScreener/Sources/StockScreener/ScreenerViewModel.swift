@@ -334,7 +334,7 @@ final class ScreenerViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: "deliv.colsAdded8")
                 for n in ["MOR", "DAY"] where !self.settings.filterColumns.contains(n) { self.settings.filterColumns.append(n) }
             }
-            self.setTableKeepingRaw()
+            self.scheduleTableRebuild()
         }
         DeliveryCenter.shared.loadIfNeeded()
         DealsCenter.shared.onChange = { [weak self] in self?.scheduleTableRebuild() }
@@ -509,7 +509,7 @@ final class ScreenerViewModel: ObservableObject {
         rebuildWork?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.setTableKeepingRaw() }
         rebuildWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: w)      // jobs finishing within 3 s share one rebuild
     }
 
     /// Today's rows by symbol (upper-cased), built once per table.
@@ -815,6 +815,7 @@ final class ScreenerViewModel: ObservableObject {
     }
 
     private func setTable(_ downloaded: SheetTable) {
+        rebuildWork?.cancel(); rebuildWork = nil          // this rebuild covers any that was waiting
         rawTable = downloaded
         // each step timed for the Profiler window
         let P = Profiler.shared

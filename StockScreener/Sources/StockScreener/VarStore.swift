@@ -7,35 +7,64 @@ import Foundation
 enum VarStore {
     struct Rate: Codable { let secVar: Double?; let varMargin: Double; let elm: Double?; let applicable: Double? }
 
+    /// In memory, kept small: per stock, one 16-byte entry per day (sorted by day).
+    private struct Packed { let day: Int32; let v: Float; let e: Float; let a: Float }
     private static let lock = NSLock()
-    private static var byDay: [String: [String: Rate]] = [:]
+    private static var bySym: [String: [Packed]] = [:]
+    private static var haveDays = Set<String>()
     private static var loaded = false
+    private static func dayInt(_ d: String) -> Int32 { Int32(d.replacingOccurrences(of: "-", with: "")) ?? 0 }
     private(set) static var status = ""
 
     static var folder: URL { HistoryStore.folder.deletingLastPathComponent().appendingPathComponent("VaR", isDirectory: true) }
 
     /// The rate for a stock on a day ("2026-12-18"), if that day's file was downloaded.
+    /// Reads only what's in memory (the files are loaded in the background by `update`), so a chart never waits.
     static func rate(_ sym: String, _ day: String) -> Rate? {
-        loadOnce()
+        let k = dayInt(day)
         lock.lock(); defer { lock.unlock() }
-        return byDay[day]?[sym]
+        guard let a = bySym[sym] else { return nil }
+        var lo = 0, hi = a.count - 1
+        while lo <= hi {
+            let m = (lo + hi) / 2
+            if a[m].day == k {
+                let p = a[m]
+                return Rate(secVar: nil, varMargin: Double(p.v), elm: p.e.isNaN ? nil : Double(p.e), applicable: p.a.isNaN ? nil : Double(p.a))
+            }
+            if a[m].day < k { lo = m + 1 } else { hi = m - 1 }
+        }
+        return nil
     }
 
     private static func loadOnce() {
         lock.lock(); let done = loaded; loaded = true; lock.unlock()
         guard !done else { return }
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        var out: [String: [String: Rate]] = [:]
-        for f in files where f.pathExtension == "json" {
-            if let d = try? Data(contentsOf: f), let m = try? JSONDecoder().decode([String: Rate].self, from: d) {
-                out[f.deletingPathExtension().lastPathComponent] = m
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for f in files {
+            autoreleasepool {
+                if let d = try? Data(contentsOf: f), let m = try? JSONDecoder().decode([String: Rate].self, from: d) {
+                    keep(f.deletingPathExtension().lastPathComponent, m)
+                }
             }
         }
-        lock.lock(); byDay.merge(out) { a, _ in a }; lock.unlock()
     }
 
-    private static func has(_ d: String) -> Bool { lock.lock(); defer { lock.unlock() }; return byDay[d] != nil }
-    private static func keep(_ d: String, _ r: [String: Rate]) { lock.lock(); byDay[d] = r; lock.unlock() }
+    private static func has(_ d: String) -> Bool { lock.lock(); defer { lock.unlock() }; return haveDays.contains(d) }
+    private static func keep(_ d: String, _ r: [String: Rate]) {
+        let k = dayInt(d)
+        lock.lock(); defer { lock.unlock() }
+        guard haveDays.insert(d).inserted else { return }
+        for (sym, x) in r {
+            let p = Packed(day: k, v: Float(x.varMargin), e: Float(x.elm ?? .nan), a: Float(x.applicable ?? .nan))
+            var a = bySym[sym] ?? []
+            if let last = a.last, last.day > k {                   // an older day: insert in order
+                let i = a.firstIndex { $0.day > k } ?? a.count
+                a.insert(p, at: i)
+            } else { a.append(p) }
+            bySym[sym] = a
+        }
+    }
 
     /// "20,TCS,EQ,INE467B01029,3.50,4.20,7.70,3.50,0.00,11.20" → TCS (EQ / BE / BZ / SM / ST rows).
     static func parse(_ data: Data) -> [String: Rate] {
@@ -102,7 +131,7 @@ enum VarStore {
         await note("VaR", status)
     }
 
-    private static func byDayKeys() -> [String] { lock.lock(); defer { lock.unlock() }; return Array(byDay.keys) }
+    private static func byDayKeys() -> [String] { lock.lock(); defer { lock.unlock() }; return Array(haveDays) }
     @MainActor private static func note(_ src: String, _ t: String) { AppActivity.shared.note(src, t) }
 
     static func legend(_ r: Rate) -> String {
