@@ -107,8 +107,8 @@ struct MBCompareView: View {
 
     /// The comparison row: every condition, shaded by what you picked on each side
     /// (green = both, half green = one side, grey = neither); the app's own ✓/✗ in small text.
-    private func condBar(_ l: MBEvent?, _ r: MBEvent?) -> some View {
-        let r = single ? nil : r
+    private func condBar(_ l: MBEvent?, _ r0: MBEvent?) -> some View {
+        let r = single ? nil : r0
         let lm = l.flatMap { cmp.mine[$0.id] } ?? [], rm = r.flatMap { cmp.mine[$0.id] } ?? []
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
