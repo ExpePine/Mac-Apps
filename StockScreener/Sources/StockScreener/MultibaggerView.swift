@@ -187,6 +187,8 @@ struct MultibaggerView: View {
             .contextMenu(forSelectionType: MBEvent.ID.self) { ids in
                 if let id = ids.first, let e = rows.first(where: { $0.id == id }) {
                     Button("Chart Reel from \(e.symbol)") { openReel(start: e.id) }
+                    Button("Compare: put \(e.symbol) on the left") { MBCompare.shared.left = e.id; openWindow(id: "mbcompare") }
+                    Button("Compare: put \(e.symbol) on the right") { MBCompare.shared.right = e.id; openWindow(id: "mbcompare") }
                     Button("Chart Reel (Chart 2 + Delivery) from \(e.symbol)") { openReel(start: e.id, layout: .with2Delivery) }
                     Button("Chart Reel (Chart 1 + Delivery) from \(e.symbol)") { openReel(start: e.id, layout: .withDelivery) }
                     Button("Copy date \(e.day(for: MBCenter(rawValue: centerRaw) ?? .zero))") {

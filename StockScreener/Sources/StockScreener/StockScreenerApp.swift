@@ -184,6 +184,12 @@ struct StockScreenerApp: App {
                 .frame(minWidth: 760, minHeight: 520)
         }
 
+        Window("Multibagger comparo", id: "mbcompare") {
+            MBCompareView()
+                .environmentObject(vm)
+                .frame(minWidth: 900, minHeight: 600)
+        }
+
         Window("Profiler", id: "profiler") {
             ProfilerView()
                 .environmentObject(vm)
