@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Multibagger comparo: two multibaggers side by side (Chart 1, Chart 2, Delivery or 1 + Delivery), and a row of
-/// your conditions as buttons. A pressed button is checked for both stocks on their chart day (Day at 0% by
+/// your conditions as buttons on each side (tap what you see in that chart; Flash shows them one at a time). The top row compares your picks (and the app's own check on the chart day, Day at 0% by
 /// default): green when both had it, a half shade when only one did.
 @MainActor final class MBCompare: ObservableObject {
     static let shared = MBCompare()
@@ -10,8 +10,15 @@ import SwiftUI
     @Published var conds: [String] = UserDefaults.standard.stringArray(forKey: "mbcmp.conds") ?? ["LINE_STEPS = 1"] {
         didSet { UserDefaults.standard.set(conds, forKey: "mbcmp.conds") }
     }
-    @Published var on: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "mbcmp.on") ?? []) {
-        didSet { UserDefaults.standard.set(Array(on), forKey: "mbcmp.on") }
+    /// Your picks: multibagger id → the conditions you saw in its chart.
+    @Published var mine: [String: Set<String>] = (UserDefaults.standard.dictionary(forKey: "mbcmp.mine") as? [String: [String]] ?? [:])
+        .mapValues(Set.init) {
+        didSet { UserDefaults.standard.set(mine.mapValues { Array($0) }, forKey: "mbcmp.mine") }
+    }
+    func toggle(_ c: String, for id: String) {
+        var s = mine[id] ?? []
+        if s.contains(c) { s.remove(c) } else { s.insert(c) }
+        mine[id] = s.isEmpty ? nil : s
     }
 
     /// Each condition for one stock on a day: true / false, nil = couldn't tell. "A crosses above B" compares with the day before.
@@ -86,35 +93,38 @@ struct MBCompareView: View {
         }
         .padding(8)
         .onAppear { mb.loadIfNeeded() }
-        .task(id: "\(cmp.left ?? "")|\(cmp.right ?? "")|\(cmp.on.sorted())|\(centerRaw)") { await check() }
+        .task(id: "\(cmp.left ?? "")|\(cmp.right ?? "")|\(cmp.conds)|\(centerRaw)") { await check() }
     }
 
     // MARK: condition buttons
 
+    /// The comparison row: every condition, shaded by what you picked on each side
+    /// (green = both, half green = one side, grey = neither); the app's own ✓/✗ in small text.
     private func condBar(_ l: MBEvent?, _ r: MBEvent?) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let lm = l.flatMap { cmp.mine[$0.id] } ?? [], rm = r.flatMap { cmp.mine[$0.id] } ?? []
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
+                Text("Compare").font(.caption.bold())
                 ForEach(cmp.conds, id: \.self) { c in
-                    let pressed = cmp.on.contains(c)
-                    let a = leftHits[c], b = rightHits[c]
-                    Button { if pressed { cmp.on.remove(c) } else { cmp.on.insert(c) } } label: {
+                    let a: Bool? = l == nil ? nil : lm.contains(c), b: Bool? = r == nil ? nil : rm.contains(c)
+                    VStack(spacing: 1) {
                         HStack(spacing: 4) {
-                            Image(systemName: pressed ? "checkmark.square.fill" : "square")
+                            Text(a == true ? "●" : "○").foregroundStyle(a == true ? .green : .secondary)
                             Text(c).font(.caption.monospaced())
-                            if pressed { Text("\(mark(a)) \(mark(b))").font(.caption2) }
+                            Text(b == true ? "●" : "○").foregroundStyle(b == true ? .green : .secondary)
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(shade(pressed, a, b), in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(pressed ? Color.accentColor : Color.secondary.opacity(0.3)))
+                        Text("app \(mark(leftHits[c])) \(mark(rightHits[c]))").font(.system(size: 9)).foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .help(pressed ? "Left \(mark(a)) · right \(mark(b)) — green when both had it" : "Press to check this on both stocks")
-                    .contextMenu { Button("Remove", role: .destructive) { cmp.conds.removeAll { $0 == c }; cmp.on.remove(c) } }
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(shade(true, a, b), in: RoundedRectangle(cornerRadius: 6))
+                    .help("Left: you \(a == true ? "saw it" : "didn't pick it"), app \(mark(leftHits[c])) · Right: you \(b == true ? "saw it" : "didn't pick it"), app \(mark(rightHits[c]))")
+                    .contextMenu { Button("Remove condition", role: .destructive) { cmp.conds.removeAll { $0 == c } } }
                 }
                 FormulaField(columns: vm.table.headers, placeholder: "+ condition, e.g. LINE_STEPS = 1", text: $newCond, onSubmit: addCond)
                     .frame(width: 230)
-                let common = cmp.on.filter { leftHits[$0] == true && rightHits[$0] == true }.count
-                if !cmp.on.isEmpty, l != nil, r != nil { Text("\(common) of \(cmp.on.count) in common").font(.caption.bold()).foregroundStyle(.green) }
+                if l != nil, r != nil {
+                    Text("\(lm.intersection(rm).count) in common").font(.caption.bold()).foregroundStyle(.green)
+                }
             }
             .padding(.vertical, 2)
         }
@@ -128,18 +138,18 @@ struct MBCompareView: View {
             return AnyShapeStyle(LinearGradient(colors: [a == true ? .green.opacity(0.3) : .clear, b == true ? .green.opacity(0.3) : .clear],
                                                 startPoint: .leading, endPoint: .trailing))
         }
-        return AnyShapeStyle(Color.red.opacity(0.15))
+        return AnyShapeStyle(Color.secondary.opacity(0.1))
     }
 
     private func addCond() {
         let c = newCond.trimmingCharacters(in: .whitespaces)
         newCond = ""
         guard !c.isEmpty, !cmp.conds.contains(c) else { return }
-        cmp.conds.append(c); cmp.on.insert(c)
+        cmp.conds.append(c)
     }
 
     private func check() async {
-        let list = cmp.conds.filter { cmp.on.contains($0) }
+        let list = cmp.conds
         let l = event(cmp.left), r = event(cmp.right)
         var a: [String: Bool] = [:], b: [String: Bool] = [:]
         if let l { a = await MBCompare.evaluate(list, symbol: l.symbol, day: l.day(for: center), vm: vm) }
@@ -160,6 +170,7 @@ struct MBCompareView: View {
                     Text("📅 \(e.day(for: center))").font(.caption.monospacedDigit())
                     Spacer()
                 }
+                MBPickBand(eventID: e.id)
                 let goTo = e.day(for: center)
                 switch panes {
                 case "Chart 1": pane(e.symbol, 0, goTo, pool)
@@ -207,4 +218,69 @@ struct MBEventPicker: View {
         }
         .controlSize(.small)
     }
+}
+
+
+/// One side's band: your conditions as buttons — tap the ones you can see in this chart. "▶ Flash" shows them
+/// one at a time for a second or two; tap while it's up if it's there.
+struct MBPickBand: View {
+    @ObservedObject private var cmp = MBCompare.shared
+    let eventID: String
+    @AppStorage("mbcmp.flashSecs") private var secs = 1.5
+    @State private var flashing: Int?          // index of the condition on show
+    @State private var timer: Timer?
+
+    var body: some View {
+        let mine = cmp.mine[eventID] ?? []
+        HStack(spacing: 6) {
+            if let i = flashing, i < cmp.conds.count {
+                let c = cmp.conds[i]
+                Text("\(i + 1)/\(cmp.conds.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Button { cmp.toggle(c, for: eventID) } label: {
+                    Text(c).font(.title3.monospaced().bold()).padding(.horizontal, 16).padding(.vertical, 6)
+                        .background(mine.contains(c) ? Color.green.opacity(0.4) : Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.space, modifiers: [])
+                Text("in the chart? tap (or Space)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Stop") { stop() }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(cmp.conds, id: \.self) { c in
+                            let on = mine.contains(c)
+                            Button { cmp.toggle(c, for: eventID) } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: on ? "checkmark.square.fill" : "square")
+                                    Text(c).font(.caption.monospaced())
+                                }
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(on ? Color.green.opacity(0.3) : Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                Button { start() } label: { Label("Flash", systemImage: "play.fill") }.disabled(cmp.conds.isEmpty)
+                    .help("Show the conditions one by one for \(String(format: "%.1f", secs)) s each — tap the ones you see in this chart")
+                Stepper(String(format: "%.1f s", secs), value: $secs, in: 0.5...5, step: 0.5).fixedSize()
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 4).padding(.vertical, 3)
+        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        flashing = 0
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: secs, repeats: true) { _ in
+            Task { @MainActor in
+                if let i = flashing, i + 1 < cmp.conds.count { flashing = i + 1 } else { stop() }
+            }
+        }
+    }
+    private func stop() { timer?.invalidate(); timer = nil; flashing = nil }
 }
