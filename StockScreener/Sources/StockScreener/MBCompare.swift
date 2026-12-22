@@ -64,6 +64,7 @@ struct MBCompareView: View {
     @ObservedObject private var mb = MultibaggerCenter.shared
     @ObservedObject private var cmp = MBCompare.shared
     @AppStorage("mbcmp.panes") private var panes = "1 + Delivery"
+    @AppStorage("mbcmp.single") private var single = false
     @AppStorage("mb.center") private var centerRaw = MBCenter.zero.rawValue
     @State private var newCond = ""
     @State private var leftHits: [String: Bool] = [:]
@@ -82,13 +83,19 @@ struct MBCompareView: View {
             HStack {
                 Picker("", selection: $panes) { ForEach(["Chart 1", "Chart 2", "Delivery", "1 + Delivery"], id: \.self) { Text($0).tag($0) } }
                     .pickerStyle(.segmented).fixedSize()
+                Toggle("Single chart", isOn: $single).toggleStyle(.button)
+                    .help("Just one multibagger, full width — tap / flash its conditions on its own")
                 Text("Checked on: \(center.rawValue)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
             }
             condBar(l, r)
-            HSplitView {
+            if single {
                 side(l, pool: leftPool, lw: leftLW, pick: $cmp.left)
-                side(r, pool: rightPool, lw: rightLW, pick: $cmp.right)
+            } else {
+                HSplitView {
+                    side(l, pool: leftPool, lw: leftLW, pick: $cmp.left)
+                    side(r, pool: rightPool, lw: rightLW, pick: $cmp.right)
+                }
             }
         }
         .padding(8)
@@ -101,6 +108,7 @@ struct MBCompareView: View {
     /// The comparison row: every condition, shaded by what you picked on each side
     /// (green = both, half green = one side, grey = neither); the app's own ✓/✗ in small text.
     private func condBar(_ l: MBEvent?, _ r: MBEvent?) -> some View {
+        let r = single ? nil : r
         let lm = l.flatMap { cmp.mine[$0.id] } ?? [], rm = r.flatMap { cmp.mine[$0.id] } ?? []
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
