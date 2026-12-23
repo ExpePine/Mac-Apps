@@ -1,6 +1,6 @@
 import AppKit
 
-@main
+@main @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let shared = AppDelegate()
     private let dashboard = Dashboard()
