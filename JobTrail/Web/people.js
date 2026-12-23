@@ -186,17 +186,28 @@
 
   // ---- Which people belong to which job ----
   const fold = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-  const LETTER_END = /[\p{L}\p{N}]$/u, WORD_OVER = /^(?:['’]?s)?(?![\p{L}\p{N}])/iu;
+  const LETTER_END = /[\p{L}\p{N}]$/u, WORD_OVER = /^(?:['’]?s)?(?![\p{L}\p{N}])/iu, GAP = /[^\p{L}\p{N}]+(?:(?:and|the)[^\p{L}\p{N}]+)?/uy;
+  /** Where these words end if they start at `at`, else -1. "T.C.S" matches "tcs". Written out because building a pattern per company is slow. */
+  function wordsAt(text, at, w) {
+    for (let n = 0; n < w.length; n++) {
+      if (n) { GAP.lastIndex = at; const gap = GAP.exec(text); if (!gap) return -1; at += gap[0].length; }
+      for (let i = 0; i < w[n].length; i++) { if (i && /['’.]/.test(text[at] || '')) at++; if (text[at++] !== w[n][i]) return -1; }
+    }
+    return at;
+  }
   /** Finds a company's name in a message. It must start with a capital, so "target" isn't Target. */
   function mentions(w) {
     if (w.join('').length < 2) return () => false;
-    const short = w.join('').length < 4; let re;
+    const short = w.join('').length < 4;
     return (message) => {
-      re ??= new RegExp(w.map((x) => [...x].join("['’.]?")).join('[^\\p{L}\\p{N}]+(?:(?:and|the)[^\\p{L}\\p{N}]+)?'), 'gu');
-      const text = fold(message);
-      for (const m of text.toLowerCase().matchAll(re)) {
-        const end = m.index + m[0].length, seen = text.slice(m.index, end);
-        if (LETTER_END.test(text.slice(Math.max(0, m.index - 2), m.index)) || !WORD_OVER.test(text.slice(end, end + 4))) continue;
+      const text = fold(message), lower = text.toLowerCase(), first = [...w[0]][0];
+      // Try only where a word starts with the right letter.
+      for (let at = lower.indexOf(first); at >= 0; at = lower.indexOf(first, at + 1)) {
+        if (LETTER_END.test(text.slice(Math.max(0, at - 2), at))) continue;
+        const end = wordsAt(lower, at, w);
+        if (end < 0) continue;
+        const seen = text.slice(at, end);
+        if (!WORD_OVER.test(text.slice(end, end + 4))) continue;
         if (short ? seen === seen.toUpperCase() : seen[0] === seen[0].toUpperCase()) return true;
       }
       return false;
