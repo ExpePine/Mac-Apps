@@ -595,6 +595,7 @@ struct DeliveryColumns {
     var dPrank: Double? = nil    // DELIV_PRANK (percentrank of the orange line, Length)
     var delivPct: Double? = nil  // DELIV_PCT   (deliv %)
     var volSma: Double? = nil  // VOLSMA = DELSMA on traded volume: ta.percentrank(ta.sma(volume (×close when DELSMA uses value), 22 | 66), 300)
+    var jpd: Double? = nil  // JPD = delivered qty / delivered qty[1] — the raw NSE numbers, no SMA/EMA
     var cp: Double? = nil   // CP = close / close[1] (NSE close) — next to JP
     var jp: Double? = nil   // JP = smoothQTY / smoothQTY[1] — the orange line's one-day jump
     var jmp: Double? = nil  // JMP = ta.percentrank(smoothQTY / smoothQTY[1], 300) — the orange line's one-day jump, ranked
@@ -698,6 +699,7 @@ struct DeliveryColumns {
         c.jmp = DeliveryColumns.percentRank(Del2.jumpSeries(line), length: 300)
         if e > 0, line[e - 1] > 0 { c.jp = line[e] / line[e - 1] }
         if e > 0, e < s.close.count, s.close[e - 1] > 0 { c.cp = s.close[e] / s.close[e - 1] }
+        if e > 0, e < s.qty.count, s.qty[e - 1] > 0 { c.jpd = s.qty[e] / s.qty[e - 1] }
         c.vdp = DeliveryColumns.percentRank(s.per.prefix(e + 1).map { $0 > 0 ? 100 / $0 : 0 }, length: 300)
         c.lineStepsPR = DeliveryColumns.percentRank(Del2.lineStepsSeries(line, n: sN), length: 300)
         c.priceChgPR = DeliveryColumns.percentRank(Del2.changeSeries(Array(s.close.prefix(e + 1)), n: sN), length: 300)
@@ -837,6 +839,7 @@ struct DeliveryColumns {
         case "JMP": return jmp
         case "JP": return jp
         case "CP": return cp
+        case "JPD": return jpd
         case "VOLSMA": return volSma
         case "DEAL_BUY": return dealBuy
         case "DEAL_SELL": return dealSell
@@ -864,7 +867,7 @@ struct DeliveryColumns {
     static let plainNames: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "HI/T3", "DAYS_DELSMA",
         "DELSMAC", "DEL2", "DEL2C", "HI_CHG", "HI_CHG_DAYS", "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66",
         "DELIV_PRANK", "DELIV_PCT", "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW",
-        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK", "PRICE_LINE_PR", "LINE_CLIMB_PRANK", "PRICE_CHANGE_PRANK", "VD", "VDP", "VOLSMA", "JMP", "JP", "CP"]
+        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK", "PRICE_LINE_PR", "LINE_CLIMB_PRANK", "PRICE_CHANGE_PRANK", "VD", "VDP", "VOLSMA", "JMP", "JP", "CP", "JPD"]
 
     static func percentRank(_ x: [Double], length: Int, at i: Int? = nil) -> Double? {
         let i = i ?? x.count - 1
