@@ -7,6 +7,7 @@ enum Option: String {
 }
 
 /// Notices new data from Safari and, if you switched them on, copied LinkedIn post links and LinkedIn's data file in Downloads.
+@MainActor
 final class Watcher {
     var onSaved: ((String) -> Void)?
     var onChange: (() -> Void)?
@@ -21,7 +22,7 @@ final class Watcher {
 
     func start() {
         stateDate = latestState()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         timer?.tolerance = 0.3
     }
 
@@ -80,10 +81,13 @@ final class Watcher {
         guard !importing, let all = try? FileManager.default.contentsOfDirectory(at: Self.downloads, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         var done = UserDefaults.standard.stringArray(forKey: "imported") ?? []
         // LinkedIn's names look like Basic_LinkedInDataExport_12-23-2026.zip. Safari may have unzipped it into a folder.
-        let found = all.filter { $0.lastPathComponent.range(of: "linkedin.*export", options: [.regularExpression, .caseInsensitive]) != nil && ["zip", ""].contains($0.pathExtension.lowercased()) }
-            .compactMap { url in Self.modified(url).map { (url: url, date: $0, id: "\(url.lastPathComponent)|\(Int($0.timeIntervalSince1970))") } }
-            .filter { !done.contains($0.id) && $0.date < Date(timeIntervalSinceNow: -4) }
-            .sorted { $0.date < $1.date }
+        var found: [(url: URL, date: Date, id: String)] = []
+        for url in all where url.lastPathComponent.range(of: "linkedin.*export", options: [.regularExpression, .caseInsensitive]) != nil {
+            guard ["zip", ""].contains(url.pathExtension.lowercased()), let date = Self.modified(url), date < Date(timeIntervalSinceNow: -4) else { continue }
+            let id = "\(url.lastPathComponent)|\(Int(date.timeIntervalSince1970))"
+            if !done.contains(id) { found.append((url, date, id)) }
+        }
+        found.sort { $0.date < $1.date }
         guard let next = found.first else { return }
         done.append(next.id)
         UserDefaults.standard.set(Array(done.suffix(50)), forKey: "imported")

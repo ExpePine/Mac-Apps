@@ -9,26 +9,19 @@ defaults:
   run:
     working-directory: JobTrail
 jobs:
-  build:
-    runs-on: macos-26
-    timeout-minutes: 25
+  # Every job builds and tries its own copy, because waiting for a second Mac can take longer than building.
+  dmg:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, macos-26-intel, macos-15-intel] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - run: node --test test/*.test.js
       - run: bash scripts/build-dmg.sh "2.0.0" "${{ github.run_number }}"
       - uses: actions/upload-artifact@v4
-        with: { name: JobTrail-dmg, path: JobTrail/dist/JobTrail.dmg, if-no-files-found: error }
-  try:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix: { os: [macos-15-intel, macos-26-intel] }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: JobTrail-dmg, path: JobTrail/dist }
+        with: { name: "JobTrail-${{ matrix.os }}", path: JobTrail/dist/JobTrail.dmg, if-no-files-found: error }
       - run: bash scripts/check-on-mac.sh
       - if: always()
         uses: actions/upload-artifact@v4

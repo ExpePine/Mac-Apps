@@ -4,6 +4,7 @@ import ServiceManagement
 import WebKit
 
 /// The window. It shows the same pages as the Safari extension and answers their requests (see `Host` in Web/ui.js).
+@MainActor
 final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     static let web = Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true)
     static let extensionID = "com.raj.JobTrail.Extension"
@@ -43,52 +44,53 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMes
 
     // MARK: Requests from the page
 
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
-        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true, let body = message.body as? [String: Any] else { return replyHandler(nil, "Not allowed") }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard message.frameInfo.isMainFrame, view.url?.isFileURL == true, let body = message.body as? [String: Any] else { return (nil, "Not allowed") }
         do {
             switch body["type"] as? String {
-            case "load": replyHandler(["state": Store.state(), "ops": Store.opsText()], nil)
-            case "op":
-                try Store.add(op: body["op"] as? String ?? "")
-                replyHandler(true, nil)
+            case "load": return (["state": Store.state(), "ops": Store.opsText()] as [String: Any], nil)
             case "status":
-                extensionIsOn { on in
-                    replyHandler(["safari": on, "login": SMAppService.mainApp.status == .enabled, "clip": Option.clip.isOn, "downloads": Option.downloads.isOn], nil)
-                }
-            case "option":
-                guard let option = Option(rawValue: body["name"] as? String ?? "") else { throw CocoaError(.coderInvalidValue) }
-                try watcher?.set(option, on: body["on"] as? Bool == true)
-                replyHandler(true, nil)
-            case "login":
-                if body["on"] as? Bool == true { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                replyHandler(true, nil)
-            case "open":
-                Self.openOutside(URL(string: body["url"] as? String ?? ""))
-                replyHandler(true, nil)
-            case "safari":
-                SFSafariApplication.showPreferencesForExtension(withIdentifier: Self.extensionID) { error in
-                    // Safari doesn't know the extension until unsigned extensions are allowed, so at least bring Safari up.
-                    if error != nil { DispatchQueue.main.async { Self.openSafari() } }
-                }
-                replyHandler(true, nil)
-            case "save":
-                let panel = NSSavePanel()
-                panel.nameFieldStringValue = body["name"] as? String ?? "job-trail"
-                let content = body["content"] as? String ?? ""
-                panel.beginSheetModal(for: window) { answer in
-                    guard answer == .OK, let url = panel.url else { return replyHandler(false, nil) }
-                    do { try Data(content.utf8).write(to: url, options: .atomic); replyHandler(true, nil) } catch { replyHandler(nil, error.localizedDescription) }
-                }
-            default: replyHandler(nil, "Unknown request")
+                let on = await extensionIsOn()
+                return (["safari": on, "login": SMAppService.mainApp.status == .enabled, "clip": Option.clip.isOn, "downloads": Option.downloads.isOn], nil)
+            case "save": return (try await save(body["content"] as? String ?? "", as: body["name"] as? String ?? "job-trail"), nil)
+            default: return (try answer(body), nil)
             }
-        } catch { replyHandler(nil, error.localizedDescription) }
+        } catch { return (nil, error.localizedDescription) }
     }
 
-    private func extensionIsOn(_ done: @escaping (Bool) -> Void) {
-        var answered = false
-        let answer = { (on: Bool) in DispatchQueue.main.async { if !answered { answered = true; done(on) } } }
-        SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: Self.extensionID) { state, _ in answer(state?.isEnabled == true) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { answer(false) } // Safari doesn't always reply
+    private func answer(_ body: [String: Any]) throws -> Bool {
+        let on = body["on"] as? Bool == true
+        switch body["type"] as? String {
+        case "op": try Store.add(op: body["op"] as? String ?? "")
+        case "option":
+            guard let option = Option(rawValue: body["name"] as? String ?? "") else { throw CocoaError(.coderInvalidValue) }
+            try watcher?.set(option, on: on)
+        case "login": if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        case "open": Self.openOutside(URL(string: body["url"] as? String ?? ""))
+        case "safari":
+            SFSafariApplication.showPreferencesForExtension(withIdentifier: Self.extensionID) { error in
+                // Safari doesn't know the extension until unsigned extensions are allowed, so at least bring Safari up.
+                if error != nil { Task { @MainActor in Self.openSafari() } }
+            }
+        default: throw CocoaError(.featureUnsupported)
+        }
+        return true
+    }
+
+    private func save(_ content: String, as name: String) async throws -> Bool {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return false }
+        try Data(content.utf8).write(to: url, options: .atomic)
+        return true
+    }
+
+    private func extensionIsOn() async -> Bool {
+        await withCheckedContinuation { continuation in
+            let once = Once(continuation)
+            SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: Self.extensionID) { state, _ in once.answer(state?.isEnabled == true) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) { once.answer(false) } // Safari doesn't always reply
+        }
     }
 
     private static func openSafari() {
@@ -105,17 +107,30 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMes
 
     // MARK: Web view
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let url = action.request.url, url.isFileURL, url.path.hasPrefix(Self.web.path) { return decisionHandler(.allow) }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        if let url = action.request.url, url.isFileURL, url.path.hasPrefix(Self.web.path) { return .allow }
         Self.openOutside(action.request.url)
-        decisionHandler(.cancel)
+        return .cancel
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
 
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+        return await panel.beginSheetModal(for: window) == .OK ? panel.urls : nil
+    }
+}
+
+/// Uses whichever answer comes first.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Bool, Never>?
+    init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+    func answer(_ value: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        continuation?.resume(returning: value)
+        continuation = nil
     }
 }

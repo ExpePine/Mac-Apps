@@ -27,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.watcher = watcher
         // Opened by macOS at login: stay in the menu bar.
         let event = NSAppleEventManager.shared().currentAppleEvent
-        let atLogin = event?.eventID == kAEOpenApplication && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        let atLogin = event?.eventID == AEEventID(kAEOpenApplication)
+            && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
         if !atLogin { dashboard.show() }
         refreshSummary()
     }
@@ -57,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
         for line in summary { menu.addItem(withTitle: line, action: nil, keyEquivalent: "") }
         if !summary.isEmpty { menu.addItem(.separator()) }
-        menu.addItem(item("Open Job Trail", #selector(open), ""))
+        menu.addItem(item("Open Job Trail", #selector(openWindow), ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Job Trail", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         refreshSummary()
@@ -68,10 +69,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A short confirmation beside the menu bar icon, because you're in Safari when this happens.
     private func flash(_ text: String) {
         statusItem.button?.title = " " + text
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.statusItem.button?.title = "" }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            self?.statusItem.button?.title = ""
+        }
     }
 
-    @objc private func open() { dashboard.show() }
+    @objc private func openWindow() { dashboard.show() }
 
     // MARK: Main menu
 
@@ -85,19 +89,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let main = NSMenu()
         func add(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
             let menu = NSMenu(title: title), holder = NSMenuItem()
-            items.forEach(menu.addItem)
+            for item in items { menu.addItem(item) }
             holder.submenu = menu
             main.addItem(holder)
             return menu
         }
         func standard(_ title: String, _ action: String, _ key: String, _ flags: NSEvent.ModifierFlags = .command) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: Selector((action)), keyEquivalent: key)
+            let item = NSMenuItem(title: title, action: Selector(action), keyEquivalent: key)
             item.keyEquivalentModifierMask = flags
             return item
         }
         _ = add("Job Trail", [standard("About Job Trail", "orderFrontStandardAboutPanel:", ""), .separator(), standard("Hide Job Trail", "hide:", "h"), standard("Hide Others", "hideOtherApplications:", "h", [.command, .option]), standard("Show All", "unhideAllApplications:", ""), .separator(), standard("Quit Job Trail", "terminate:", "q")])
         _ = add("Edit", [standard("Undo", "undo:", "z"), standard("Redo", "redo:", "z", [.command, .shift]), .separator(), standard("Cut", "cut:", "x"), standard("Copy", "copy:", "c"), standard("Paste", "paste:", "v"), standard("Select All", "selectAll:", "a")])
-        NSApp.windowsMenu = add("Window", [item("Job Trail", #selector(open), "0"), .separator(), standard("Minimize", "performMiniaturize:", "m"), standard("Close", "performClose:", "w"), standard("Enter Full Screen", "toggleFullScreen:", "f", [.command, .control])])
+        NSApp.windowsMenu = add("Window", [item("Job Trail", #selector(openWindow), "0"), .separator(), standard("Minimize", "performMiniaturize:", "m"), standard("Close", "performClose:", "w"), standard("Enter Full Screen", "toggleFullScreen:", "f", [.command, .control])])
         return main
     }
 }

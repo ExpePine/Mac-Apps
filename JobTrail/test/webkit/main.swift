@@ -4,13 +4,13 @@ import WebKit
 @available(macOS 15.4, *)
 final class Host: NSObject, WKWebExtensionControllerDelegate {
     var seen: [String] = []
-    func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext, replyHandler: @escaping (Any?, (any Error)?) -> Void) {
+    func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
         let m = message as? [String: Any] ?? [:]
         seen.append(m["type"] as? String ?? "?")
         var reply: [String: Any] = ["ok": true]
         if m["type"] as? String == "pull" { reply["ops"] = Store.opsText(); if m["all"] as? Bool == true { reply["state"] = Store.state() } }
         if m["type"] as? String == "push" { do { try Store.save(m["state"] as? [String: String] ?? [:]) } catch { reply = ["ok": false] } }
-        replyHandler(reply, nil)
+        return reply
     }
 }
 guard #available(macOS 15.4, *) else { print("skipped: needs macOS 15.4"); exit(0) }

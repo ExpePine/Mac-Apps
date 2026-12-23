@@ -1,0 +1,57 @@
+JOB TRAIL 2.0
+
+One Mac app with its Safari extension inside. Needs macOS 13 or later and Safari 16.4 or later. Intel and Apple silicon.
+
+
+IF YOU USED JOB TRAIL BEFORE
+
+In the old extension: Open dashboard > Settings > Save backup. Then remove it in Safari > Settings > Extensions.
+After installing, drop the backup file on the new Job Trail window. Extra job sites need adding again.
+
+
+INSTALL (once)
+
+1. Open JobTrail.dmg and drag Job Trail to Applications. Open it from Applications.
+2. macOS says it can't check the app, because it isn't signed with a paid Apple developer account.
+   Choose Done, then System Settings > Privacy & Security > Open Anyway.
+3. In Safari > Settings > Advanced, tick "Show features for web developers".
+4. Allow unsigned extensions: Safari's Develop menu > Allow Unsigned Extensions. In newer versions it's in
+   Safari > Settings > Developer.
+5. Safari > Settings > Extensions: tick Job Trail, and choose Always Allow for naukri.com and linkedin.com.
+6. In the Job Trail window, press Turn on next to "Let Job Trail save things by itself". macOS asks to let it use
+   Downloads. If macOS later asks about pasting from Safari, allow it, or posts can't be saved by themselves.
+
+
+EACH TIME YOU QUIT SAFARI
+
+Safari turns unsigned extensions off when it quits, so repeat step 4 (and tick Job Trail again if needed). Leaving
+Safari running avoids this. The Job Trail window tells you when it's off. Your data is kept.
+
+
+WHAT HAPPENS BY ITSELF
+
+- Naukri jobs, with reading time (it pauses when you're away) and whether you applied.
+- Whether you reached the same company's LinkedIn page within 24 hours of reading its job.
+- Time on the LinkedIn feed, and a stop at 15 minutes a day. Change it in Settings.
+- Importing LinkedIn's data file once you download it: everyone you invited, your messages and who accepted.
+- Matching those people to your jobs.
+
+WHAT TAKES A CLICK
+
+- Saving a LinkedIn post: on the post, choose ... > Copy link to post. It's saved without pasting.
+- Asking LinkedIn for a new data file when you want up-to-date invitations. Job Trail has the link. LinkedIn can take
+  a day or more to send it.
+- Saving someone before that file arrives: on their profile, click Job Trail in Safari's toolbar, write your message
+  there and press Copy message and save. Then send the invitation on LinkedIn and paste the message.
+- Applying on a company's own site: mark it as applied yourself.
+- Another job site: open one of its jobs, click Job Trail in the toolbar, then Track jobs.
+
+
+YOUR LINKEDIN ACCOUNT AND PRIVACY
+
+Job Trail runs nothing inside LinkedIn's pages and never clicks, sends or reads anything there. Safari gives it the
+LinkedIn tab's address and title. The app reads copied text only when you copy a link in Safari, and keeps only links to
+LinkedIn posts. LinkedIn's rules ban plugins that copy its pages, automate it or change how it looks, and Job Trail does
+none of these. Nobody outside LinkedIn can promise how it treats an account.
+
+Everything stays on this Mac, in ~/Library/Application Support/Job Trail and in Safari. Nothing is sent anywhere.
