@@ -1,0 +1,102 @@
+import AppKit
+
+/// Things you can switch on in Settings. Both are off until you do.
+enum Option: String {
+    case clip, downloads
+    var isOn: Bool { UserDefaults.standard.bool(forKey: rawValue) }
+}
+
+/// Notices new data from Safari and, if you switched them on, copied LinkedIn post links and LinkedIn's data file in Downloads.
+final class Watcher {
+    var onSaved: ((String) -> Void)?
+    var onChange: (() -> Void)?
+    private let dashboard: Dashboard
+    private var timer: Timer?
+    private var ticks = 0
+    private var stateDate: Date?
+    private var copies = NSPasteboard.general.changeCount
+    private var importing = false
+
+    init(dashboard: Dashboard) { self.dashboard = dashboard }
+
+    func start() {
+        stateDate = latestState()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        timer?.tolerance = 0.3
+    }
+
+    func set(_ option: Option, on: Bool) throws {
+        // Reading Downloads makes macOS ask for permission now, while you're here to answer.
+        if on, option == .downloads { _ = try FileManager.default.contentsOfDirectory(atPath: Self.downloads.path) }
+        if on, option == .clip { copies = NSPasteboard.general.changeCount }
+        UserDefaults.standard.set(on, forKey: option.rawValue)
+    }
+
+    private func tick() {
+        ticks += 1
+        if Option.clip.isOn { checkClipboard() }
+        if ticks % 2 == 0 {
+            let date = latestState()
+            if date != stateDate { stateDate = date; dashboard.changed(); onChange?() }
+        }
+        if ticks % 10 == 5, Option.downloads.isOn { checkDownloads() }
+    }
+
+    private func latestState() -> Date? {
+        let files = try? FileManager.default.contentsOfDirectory(at: Store.stateFolder, includingPropertiesForKeys: [.contentModificationDateKey])
+        return files?.compactMap { Self.modified($0) }.max()
+    }
+
+    // MARK: Copied post links
+
+    private func checkClipboard() {
+        let board = NSPasteboard.general
+        guard board.changeCount != copies else { return }
+        copies = board.changeCount
+        // Only what you copy in Safari, never from another app or a password manager.
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.hasPrefix("com.apple.Safari") == true,
+              board.types?.contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) != true else { return }
+        if #available(macOS 15.4, *) {
+            guard let item = board.pasteboardItems?.first else { return }
+            Task { @MainActor in
+                // Tells whether it's a link without reading it. Reading makes newer versions of macOS ask you first.
+                let link = (try? await item.detectedPatterns(for: [\.probableWebURL]))?.contains(\.probableWebURL) ?? false
+                if link { self.saveCopied(board) }
+            }
+        } else { saveCopied(board) }
+    }
+
+    private func saveCopied(_ board: NSPasteboard) {
+        guard let text = board.string(forType: .string), text.count < 2000, text.contains("linkedin.com/") else { return }
+        dashboard.call("return await jobTrailCopied(url)", ["url": text]) { [weak self] saved in if saved as? Bool == true { self?.onSaved?("Post saved") } }
+    }
+
+    // MARK: LinkedIn's data file
+
+    private static let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+    private static func modified(_ url: URL) -> Date? { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+
+    private func checkDownloads() {
+        guard !importing, let all = try? FileManager.default.contentsOfDirectory(at: Self.downloads, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        var done = UserDefaults.standard.stringArray(forKey: "imported") ?? []
+        // LinkedIn's names look like Basic_LinkedInDataExport_12-23-2026.zip. Safari may have unzipped it into a folder.
+        let found = all.filter { $0.lastPathComponent.range(of: "linkedin.*export", options: [.regularExpression, .caseInsensitive]) != nil && ["zip", ""].contains($0.pathExtension.lowercased()) }
+            .compactMap { url in Self.modified(url).map { (url: url, date: $0, id: "\(url.lastPathComponent)|\(Int($0.timeIntervalSince1970))") } }
+            .filter { !done.contains($0.id) && $0.date < Date(timeIntervalSinceNow: -4) }
+            .sorted { $0.date < $1.date }
+        guard let next = found.first else { return }
+        done.append(next.id)
+        UserDefaults.standard.set(Array(done.suffix(50)), forKey: "imported")
+        let files = next.url.pathExtension.isEmpty ? ["Invitations.csv", "Connections.csv"].map(next.url.appendingPathComponent) : [next.url]
+        let send = files.compactMap { file -> [String: String]? in
+            guard let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size < 300_000_000, let data = try? Data(contentsOf: file) else { return nil }
+            return ["name": file.lastPathComponent, "data": data.base64EncodedString()]
+        }
+        guard !send.isEmpty else { return }
+        importing = true
+        dashboard.call("return await jobTrailFile(files)", ["files": send]) { [weak self] ok in
+            self?.importing = false
+            if ok as? Bool == true { self?.onSaved?("LinkedIn file imported") }
+        }
+    }
+}

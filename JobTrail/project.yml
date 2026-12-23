@@ -1,0 +1,88 @@
+# XcodeGen spec: `xcodegen generate` creates JobTrail.xcodeproj (not committed; scripts/build-dmg.sh does this).
+name: JobTrail
+options:
+  bundleIdPrefix: com.raj
+  deploymentTarget: { macOS: "13.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Ad-hoc signing: no Apple Developer account needed.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+targets:
+  JobTrail:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+      - path: Shared
+      # The dashboard. The same files are the Safari extension, so the two can't drift apart.
+      - path: Web
+        type: folder
+        buildPhase: resources
+    info:
+      path: Support/App-Info.plist
+      properties:
+        CFBundleName: Job Trail
+        CFBundleDisplayName: Job Trail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSDownloadsFolderUsageDescription: Job Trail looks for LinkedIn’s data file in Downloads and imports it. It ignores everything else there.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.raj.JobTrail
+            CFBundleURLSchemes: [jobtrail]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.raj.JobTrail
+        PRODUCT_NAME: Job Trail
+        PRODUCT_MODULE_NAME: JobTrail
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - target: JobTrailExtension
+        embed: true
+  JobTrailExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extension
+      - path: Shared
+      # Copied flat: manifest.json must sit at the root of the extension's Resources.
+      - path: Web
+        buildPhase: resources
+    info:
+      path: Support/Extension-Info.plist
+      properties:
+        CFBundleDisplayName: Job Trail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    entitlements:
+      path: Support/Extension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        # The one folder it shares with the app.
+        com.apple.security.temporary-exception.files.home-relative-path.read-write: ["/Library/Application Support/Job Trail/"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.raj.JobTrail.Extension
+        PRODUCT_NAME: JobTrailExtension
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+schemes:
+  JobTrail:
+    build:
+      targets: { JobTrail: all, JobTrailExtension: all }
+    run: { config: Debug }
+    archive: { config: Release }

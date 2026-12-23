@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Job Trail",
+  "version": "2.0.0",
+  "description": "Your whole job search in one place: jobs you read, people you contact, posts you save and time on the LinkedIn feed.",
+  "icons": { "48": "icon-48.png", "96": "icon-96.png", "128": "icon-128.png", "256": "icon-256.png", "512": "icon-512.png" },
+  "action": { "default_popup": "popup.html", "default_title": "Job Trail", "default_icon": { "16": "toolbar-16.png", "32": "toolbar-32.png", "48": "toolbar-48.png" } },
+  "background": { "scripts": ["core.js", "people.js", "actions.js", "background.js"], "persistent": false },
+  "permissions": ["storage", "unlimitedStorage", "alarms", "tabs", "scripting", "activeTab", "contextMenus", "nativeMessaging"],
+  "host_permissions": ["*://*.naukri.com/*", "*://*.linkedin.com/*"],
+  "optional_host_permissions": ["*://*/*"],
+  "content_scripts": [{ "matches": ["*://*.naukri.com/*"], "js": ["core.js", "jobs.js"], "run_at": "document_idle" }]
+}
