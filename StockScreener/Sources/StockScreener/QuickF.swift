@@ -35,7 +35,8 @@ enum QuickF {
 
     static func partKey(_ p: String) -> String { p.lowercased().replacingOccurrences(of: " ", with: "") }
 
-    static func formula(_ s: String, headers: [String]) throws -> String {
+    static func formula(_ s0: String, headers: [String]) throws -> String {
+        let s = lagged(s0, headers: headers)
         let ps = parts(s)
         guard !ps.isEmpty else { throw FormulaError(message: "Type a column, e.g. count>5 + D_TRIGGER") }
         return try ps.map { p in
@@ -90,7 +91,37 @@ enum QuickF {
     }
 
     /// Arithmetic inside round brackets: `(A+B)>100`, `(DELSMA-M_DELSMA)/M_DELSMA>0.2`.
-    private static func isMath(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespaces).hasPrefix("(") }
+    private static func isMath(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("(") { return true }
+        // A / A[1], A + B, LINE_STEPS * 2 … — unless the whole thing is one column's name (e.g. C/DL2C)
+        return t.contains { "+-*/".contains($0) } && t.dropFirst().contains { "+-*/".contains($0) || $0 == "[" }
+    }
+
+    /// "A[1]" = A one trading day before (Formula counts fills these in): → the column token "[A@1]".
+    static let lagPattern = #"([A-Za-z_][A-Za-z0-9_%]*)\[(\d{1,3})\]"#
+    static func lagged(_ s: String, headers: [String]) -> String {
+        guard s.contains("["), let re = try? NSRegularExpression(pattern: lagPattern) else { return s }
+        let ns = s as NSString
+        var out = s
+        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)).reversed() {
+            let base = ns.substring(with: m.range(at: 1)), n = ns.substring(with: m.range(at: 2))
+            guard let h = headers.first(where: { $0.caseInsensitiveCompare(base) == .orderedSame }) else { continue }
+            out = (out as NSString).replacingCharacters(in: m.range, with: "[\(h)@\(n)]")
+        }
+        return out
+    }
+    /// The lagged columns a quick formula asks for: (column, days back).
+    static func lags(_ s: String, headers: [String]) -> [(base: String, n: Int)] {
+        guard s.contains("["), let re = try? NSRegularExpression(pattern: lagPattern) else { return [] }
+        let ns = s as NSString
+        return re.matches(in: s, range: NSRange(location: 0, length: ns.length)).compactMap { m in
+            let base = ns.substring(with: m.range(at: 1))
+            guard let h = headers.first(where: { $0.caseInsensitiveCompare(base) == .orderedSame }),
+                  let n = Int(ns.substring(with: m.range(at: 2))), n > 0 else { return nil }
+            return (h, n)
+        }
+    }
 
     /// Turns `(A + B) * 2` into the Filter formula language: column names (longest match first, so C/DL2C stays one
     /// column) become column tokens; numbers, + − × ÷ and brackets pass through.

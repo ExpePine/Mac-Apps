@@ -215,9 +215,19 @@ struct FFormula: Identifiable, Hashable {
         alsoSkippedBefore = skipsAlso && shown.contains(where: { !storedSet.contains($0) }) ? storedAll.first : nil
         // "just became true" formulas also need the day before the first one shown
         let anyCross = fs.contains { !$0.orig.crosses.isEmpty }
-        let before: [String] = !Self.forward && (fs.contains { $0.orig.fresh } || UserDefaults.standard.bool(forKey: "fmarks.fresh"))
+        let before0: [String] = !Self.forward && (fs.contains { $0.orig.fresh } || UserDefaults.standard.bool(forKey: "fmarks.fresh"))
             ? Array(axisAll.dropLast(shown.count).suffix(Self.freshLookback))
             : anyCross ? Array(axisAll.dropLast(shown.count).suffix(1)) : []
+        // "A[1]" formulas: the value n trading days back, filled in as extra columns ("A@1") day by day
+        var lagSpecs: [(base: String, n: Int)] = []
+        var lagKeys = Set<String>()
+        for p in fs {
+            let l = QuickF.lags(p.orig.quick ?? "", headers: headers)
+            if !l.isEmpty { lagKeys.insert(p.eff.key) }
+            for x in l where !lagSpecs.contains(where: { $0.base == x.base && $0.n == x.n }) { lagSpecs.append(x) }
+        }
+        let maxLag = lagSpecs.map(\.n).max() ?? 0
+        let before = maxLag > before0.count ? Array(axisAll.dropLast(shown.count).suffix(maxLag)) : before0
         // crossing formulas: the non-cross parts (+ Also require) and each "A > B", tracked from day to day
         var crossPlan: [String: (plain: FFormula, conds: [(FFormula, Int)])] = [:]
         for p in fs where !p.orig.crosses.isEmpty {
@@ -236,13 +246,14 @@ struct FFormula: Identifiable, Hashable {
             await loadCache()
             var result: [String: [String: [String]?]] = [:]
             var prevCross: [String: [Set<String>]] = [:]     // each crossing formula's "A > B" sets on the day before
+            var lagHist: [String: [String: [String: (String, Double?)]]] = [:]   // day → stock → column → value (for A[n])
             let current = vm.table
             for (k, d) in evalDays.enumerated() {
                 if Task.isCancelled { break }
                 let isLive = d == liveKey && k == evalDays.count - 1
                 let hasSheet = isLive || storedSet.contains(d)
                 let todo = fs.filter { p in
-                    if !isLive, crossPlan[p.eff.key] == nil, let c = cache[d + "|" + p.eff.key] { result[p.orig.key, default: [:]][d] = .some(c); return false }
+                    if !isLive, crossPlan[p.eff.key] == nil, !lagKeys.contains(p.eff.key), let c = cache[d + "|" + p.eff.key] { result[p.orig.key, default: [:]][d] = .some(c); return false }
                     if !hasSheet && !delOnly.contains(p.eff.key) { result[p.orig.key, default: [:]][d] = .some(nil); return false }   // needs a stored sheet
                     return true
                 }
@@ -257,6 +268,9 @@ struct FFormula: Identifiable, Hashable {
                     if !isLive, let tt = table {
                         let need = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter { ScreenerViewModel.isDeliveryColumn($0) }) }
                         if !need.isEmpty { table = vm.withDeliveryValues(tt, asOf: d, only: need) }
+                    }
+                    if !lagSpecs.isEmpty, let tt = table {
+                        table = Self.addLags(tt, specs: lagSpecs, label: label, day: d, k: k, days: evalDays, hist: &lagHist)
                     }
                     for p in todo {
                         guard let t = table else { result[p.orig.key, default: [:]][d] = .some(nil); continue }
@@ -294,6 +308,34 @@ struct FFormula: Identifiable, Hashable {
             saveCache()
             MemoryRelief.giveBack()
         }
+    }
+
+    /// Adds "A@n" columns (A on the n-th evaluated day before) and remembers today's A for the days after.
+    static func addLags(_ t: SheetTable, specs: [(base: String, n: Int)], label: Int, day: String, k: Int,
+                        days: [String], hist: inout [String: [String: [String: (String, Double?)]]]) -> SheetTable {
+        let bases = Array(Set(specs.map(\.base)))
+        let idx = bases.compactMap { b in t.headers.firstIndex(of: b).map { (b, $0) } }
+        var today: [String: [String: (String, Double?)]] = [:]
+        for r in t.rows {
+            let s = r.text(label).trimmingCharacters(in: .whitespaces).uppercased()
+            var m: [String: (String, Double?)] = [:]
+            for (b, i) in idx { m[b] = (r.text(i), r.number(i)) }
+            today[s] = m
+        }
+        hist[day] = today
+        let maxN = specs.map(\.n).max() ?? 0
+        if k - maxN - 1 >= 0 { hist[days[k - maxN - 1]] = nil }        // keep only what's still needed
+        let names = specs.map { "\($0.base)@\($0.n)" }
+        let rows = t.rows.map { r -> SheetRow in
+            let s = r.text(label).trimmingCharacters(in: .whitespaces).uppercased()
+            var cells = r.cells, nums = r.numbers
+            for x in specs {
+                let v = k - x.n >= 0 ? hist[days[k - x.n]]?[s]?[x.base] : nil
+                cells.append(v?.0 ?? ""); nums.append(v?.1 ?? nil)
+            }
+            return SheetRow(id: r.id, cells: cells, numbers: nums)
+        }
+        return SheetTable(headers: t.headers + names, rows: rows, originalHeaders: t.originalHeaders + names)
     }
 
     /// A formula that reads only columns the app computes from NSE delivery data (and Pine columns).
