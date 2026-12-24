@@ -84,17 +84,18 @@ struct PureCond: Codable, Identifiable, Equatable {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty, !conds.contains(where: { $0.text == t }) else { return }
         conds.append(PureCond(text: t))
-        update()
+        update(full: true)
     }
     func remove(_ c: PureCond) {
         conds.removeAll { $0.id == c.id }
         let live = Set(allKeys.map(\.key)); counts = counts.filter { live.contains($0.key) }
         save()
     }
-    func recountAll() { counts = [:]; update() }
+    func recountAll() { counts = [:]; update(full: true) }
 
     /// Count every day that's missing for any condition, and always the latest day.
-    func update() {
+    /// `full`: count every missing day (the window is open); otherwise only the newest few (quiet background).
+    func update(full: Bool = false) {
         guard let vm, let label = vm.labelIndex else { return }
         if task != nil { again = true; return }
         let stored = Set(HistoryStore.days())
@@ -121,7 +122,8 @@ struct PureCond: Codable, Identifiable, Equatable {
         let delCols = Set(used.filter { ScreenerViewModel.isDeliveryColumn($0) })
         let sheetCols = !used.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) }
         let needCross = plans.contains { !$0.crosses.isEmpty || $0.fresh }
-        let todo = axis.filter { d in d == latest || plans.contains { counts[$0.text]?[d] == nil } }
+        let recent = Set(axis.suffix(5))
+        let todo = axis.filter { d in d == latest || ((full || recent.contains(d)) && plans.contains { counts[$0.text]?[d] == nil }) }
         guard !todo.isEmpty else { return }
         progress = 0
         task = Task { @MainActor in
@@ -133,7 +135,7 @@ struct PureCond: Codable, Identifiable, Equatable {
                         t = h
                     } else if sheetCols { return nil }
                 }
-                return delCols.isEmpty ? t : vm.withDeliveryValues(t, asOf: d, only: delCols)
+                return delCols.isEmpty ? t : vm.withDeliveryValues(t, asOf: d, only: delCols, who: "Pure counts", background: true)
             }
             @MainActor func set(_ f: String, _ t: SheetTable) -> Set<String> {
                 guard let p = try? Formula.compile(f, table: t).predicate else { return [] }
@@ -173,12 +175,14 @@ struct PureCond: Codable, Identifiable, Equatable {
                 }
                 prevDay = d
                 progress = Double(k + 1) / Double(todo.count)
-                if k % 10 == 9 { save(); await Task.yield() }
+                if k % 10 == 9 { save() }
+                try? await Task.sleep(nanoseconds: 150_000_000)      // breathing room: keeps the fan quiet
             }
             save()
             progress = nil
             task = nil
-            if again { again = false; update() }
+            if again { again = false; update(full: full) }
+            MemoryRelief.giveBack()
         }
     }
 }
@@ -227,7 +231,7 @@ struct PureCountsView: View {
                     }
                 }
                 Toggle("Only first day true", isOn: Binding(get: { pc.studies[pc.currentIndex].fresh == true },
-                                                             set: { pc.studies[pc.currentIndex].fresh = $0; pc.update() }))
+                                                             set: { pc.studies[pc.currentIndex].fresh = $0; pc.update(full: true) }))
                     .toggleStyle(.checkbox).font(.caption)
                     .help("Count a stock only on the day the condition became true (it wasn't true the trading day before)")
                 Button { pc.addStudy() } label: { Label("New study", systemImage: "plus") }
@@ -242,7 +246,7 @@ struct PureCountsView: View {
                 FormulaField(columns: vm.table.headers, placeholder: "HI_STEPS = 1   ·   LINE_STEPS crosses above HI_STEPS   ·   A + B (= and)", text: $input) { pc.add(input); input = "" }
                 Button("Add") { pc.add(input); input = "" }.keyboardShortcut(.defaultAction)
                 Stepper("last \(pc.lastDays) days", value: $pc.lastDays, in: 20...1500, step: 50).fixedSize()
-                    .onChange(of: pc.lastDays) { _ in pc.update() }
+                    .onChange(of: pc.lastDays) { _ in pc.update(full: true) }
                 if let p = pc.progress { ProgressView(value: p).frame(width: 90) }
             }
             if pts.isEmpty {
@@ -294,9 +298,9 @@ struct PureCountsView: View {
             }
         }
         .padding(12)
-        .onAppear { pc.vm = vm; pc.update() }
-        .onChange(of: dc.revision) { _ in pc.update() }
-        .onChange(of: vm.table.rows.count) { _ in pc.update() }
+        .onAppear { pc.vm = vm; pc.update(full: true) }
+        .onChange(of: dc.revision) { _ in pc.update(full: true) }
+        .onChange(of: vm.table.rows.count) { _ in pc.update(full: true) }
     }
 }
 

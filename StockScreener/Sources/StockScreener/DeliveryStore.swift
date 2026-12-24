@@ -879,19 +879,19 @@ struct DeliveryColumns {
 
     /// Every stock's values on the stored NSE day closest to (not after) `asOf`.
     /// `extras`: also STEEP_Z / Z_PRANK / DEAL_PRANK (the costly ones) — skipped when no formula needs them.
-    static func all(_ b: DeliveryBook, asOf: String? = nil, extras: Bool = true) -> [String: DeliveryColumns] {
-        Profiler.shared.measure(extras ? "Delivery columns · all stocks" : "Delivery columns · all stocks (light)") {
-            allUntimed(b, asOf: asOf, extras: extras)
-        }
+    /// `who` names the caller in the Profiler; `background` uses 2 cores instead of all of them (quiet fan).
+    static func all(_ b: DeliveryBook, asOf: String? = nil, extras: Bool = true, who: String = "", background: Bool = false) -> [String: DeliveryColumns] {
+        let name = (extras ? "Delivery columns · all stocks" : "Delivery columns · all stocks (light)") + (who.isEmpty ? "" : " · " + who)
+        return Profiler.shared.measure(name) { allUntimed(b, asOf: asOf, extras: extras, background: background) }
     }
-    private static func allUntimed(_ b: DeliveryBook, asOf: String?, extras: Bool) -> [String: DeliveryColumns] {
+    private static func allUntimed(_ b: DeliveryBook, asOf: String?, extras: Bool, background: Bool) -> [String: DeliveryColumns] {
         let day = asOf.flatMap { a in b.days.last(where: { $0 <= a }) } ?? b.days.last ?? ""
         // every stock on its own core (each stock's columns only read its own series)
         let items = Array(b.series)
         var res = [DeliveryColumns?](repeating: nil, count: items.count)
         let lock = NSLock()
-        let chunk = 64
-        DispatchQueue.concurrentPerform(iterations: (items.count + chunk - 1) / chunk) { k in
+        let chunk = background ? (items.count + 1) / 2 : 64
+        DispatchQueue.concurrentPerform(iterations: max(1, (items.count + chunk - 1) / max(1, chunk))) { k in
             var part: [(Int, DeliveryColumns)] = []
             for j in (k * chunk)..<min(items.count, (k + 1) * chunk) { part.append((j, of(items[j].value, latestDay: day, extras: extras))) }
             lock.lock(); for (j, c) in part { res[j] = c }; lock.unlock()

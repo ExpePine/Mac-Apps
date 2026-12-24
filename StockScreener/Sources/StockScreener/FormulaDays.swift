@@ -267,7 +267,7 @@ struct FFormula: Identifiable, Hashable {
                     } else { table = current }       // NSE-only day: today's list of stocks, delivery columns as of that day
                     if !isLive, let tt = table {
                         let need = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter { ScreenerViewModel.isDeliveryColumn($0) }) }
-                        if !need.isEmpty { table = vm.withDeliveryValues(tt, asOf: d, only: need) }
+                        if !need.isEmpty { table = vm.withDeliveryValues(tt, asOf: d, only: need, who: "Formula counts") }
                     }
                     if !lagSpecs.isEmpty, let tt = table {
                         table = Self.addLags(tt, specs: lagSpecs, label: label, day: d, k: k, days: evalDays, hist: &lagHist)

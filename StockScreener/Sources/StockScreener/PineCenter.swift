@@ -145,7 +145,7 @@ final class PineColumns: @unchecked Sendable {
         for k in from..<days.count {
             if Task.isCancelled { break }
             let d = days[k]
-            let all = await Task.detached(priority: .utility) { DeliveryColumns.all(b, asOf: d, extras: true) }.value
+            let all = await Task.detached(priority: .utility) { DeliveryColumns.all(b, asOf: d, extras: true, who: "Pine", background: true) }.value
             for (sym, c) in all {
                 for n in cols {
                     if out[sym]?[n] == nil { out[sym, default: [:]][n] = [Double](repeating: .nan, count: days.count) }
@@ -328,7 +328,7 @@ final class PineColumns: @unchecked Sendable {
     }
 
     /// How many recent days the app's own columns are filled in for scripts (older days are na).
-    static var appBars: Int { UserDefaults.standard.object(forKey: "pine.appBars") as? Int ?? 250 }
+    static var appBars: Int { UserDefaults.standard.object(forKey: "pine.appBars") as? Int ?? 120 }
 
     static func defaultOut(_ p: PinePlot) -> PineOut {
         var o = PineOut()

@@ -85,7 +85,7 @@ struct MBRepeatResult: Codable, Identifiable {
                 let syms = need[d] ?? []
                 var sub = baseline ? full : SheetTable(headers: full.headers, rows: full.rows.filter {
                     syms.contains($0.text(label).trimmingCharacters(in: .whitespaces).uppercased()) }, originalHeaders: full.originalHeaders)
-                if !delCols.isEmpty { sub = vm.withDeliveryValues(sub, asOf: d, only: delCols) }
+                if !delCols.isEmpty { sub = vm.withDeliveryValues(sub, asOf: d, only: delCols, who: "Repeat test") }
                 guard let p = try? Formula.compile(formula, table: sub).predicate else { continue }
                 var on = Set<String>()
                 for r in sub.rows where p(r) { on.insert(r.text(label).trimmingCharacters(in: .whitespaces).uppercased()) }
