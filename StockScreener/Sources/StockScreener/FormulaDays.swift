@@ -904,7 +904,7 @@ struct FormulaDaysView: View {
 
     @ViewBuilder private var cellPopover: some View {
         if let cell, let syms = c.counts[cell.formula]?[cell.day] ?? nil {
-            DayStocksView(day: cell.day, isToday: cell.day == c.days.last, formula: FormulaDaysCenter.shared.formulas(vm).first { $0.key == cell.formula }?.titled ?? "",
+            DayStocksView(day: cell.day, isToday: cell.day == c.days.last, formulaKey: cell.formula, formula: FormulaDaysCenter.shared.formulas(vm).first { $0.key == cell.formula }?.titled ?? "",
                           symbols: syms, close: { showCell = false })
                 .environmentObject(vm)
         }
@@ -996,10 +996,12 @@ struct DayStocksView: View {
     @Environment(\.openWindow) private var openWindow
     let day: String
     let isToday: Bool
+    var formulaKey = ""
     let formula: String
     let symbols: [String]
     let close: () -> Void
     @State private var sortKey = "Till date"
+    @ObservedObject private var notes = FNotes.shared
     @State private var rows: [Row] = []
 
     struct Row: Identifiable {
@@ -1019,6 +1021,10 @@ struct DayStocksView: View {
                     Text(formula).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
+                Button { FResults.shared.open(formulaKey, title: formula); openWindow(id: "fresults") } label: {
+                    Label("All days in a table", systemImage: "tablecells")
+                }
+                .help("Every day's stocks for this formula with 5d / 15d / 30d / till date / best / worst and your notes — sort, then export for Excel")
                 AddToWatchlistButton(groups: [("These stocks", symbols.sorted())], source: "F formula \(day)")
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
             }
@@ -1033,11 +1039,14 @@ struct DayStocksView: View {
                     }
                 }
             }
+            TextField("Note for this day — why did it work or not?", text: notes.binding(formulaKey, day, nil), axis: .vertical)
+                .textFieldStyle(.roundedBorder).lineLimit(1...3)
             Divider()
             HStack(spacing: 0) {
                 header("Symbol", 130, align: .leading)
                 header("Close", 80)
                 ForEach(Self.cols, id: \.self) { header($0, 72) }
+                Text("  Note").font(.caption.bold()).foregroundStyle(.secondary)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -1047,6 +1056,8 @@ struct DayStocksView: View {
                                 .buttonStyle(.link).font(.callout.monospaced()).frame(width: 130, alignment: .leading)
                             Text(r.price.map { String(format: "%.2f", $0) } ?? "—").frame(width: 80, alignment: .trailing)
                             cellText(r.r5); cellText(r.r15); cellText(r.r30); cellText(r.now); cellText(r.best); cellText(r.worst)
+                            TextField("note", text: notes.binding(formulaKey, day, r.symbol)).textFieldStyle(.plain)
+                                .font(.caption).padding(.leading, 10)
                         }
                         .font(.callout.monospacedDigit())
                         .padding(.vertical, 3)
@@ -1058,7 +1069,7 @@ struct DayStocksView: View {
                 .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
-        .frame(width: 760, height: 560)
+        .frame(width: 980, height: 600)
         .onAppear { rows = symbols.map(compute) }
     }
 
@@ -1087,7 +1098,9 @@ struct DayStocksView: View {
         return (v.isEmpty ? nil : v.reduce(0, +) / Double(v.count), v.count, v.filter { $0 > 0 }.count)
     }
 
-    private func compute(_ sym: String) -> Row {
+    private func compute(_ sym: String) -> Row { Self.compute(vm, sym, day: day, isToday: isToday) }
+
+    static func compute(_ vm: ScreenerViewModel, _ sym: String, day: String, isToday: Bool) -> Row {
         var r = Row(symbol: sym)
         let v: ([String], [Double])? = vm.priceBook.series(for: sym).map { ($0.days, $0.closes) }
             ?? DeliveryCenter.shared.book.series[sym].map { ($0.days, $0.close) }

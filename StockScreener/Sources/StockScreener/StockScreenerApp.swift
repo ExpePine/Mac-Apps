@@ -190,6 +190,12 @@ struct StockScreenerApp: App {
                 .frame(minWidth: 900, minHeight: 600)
         }
 
+        Window("Formula results — all days", id: "fresults") {
+            FResultsView()
+                .environmentObject(vm)
+                .frame(minWidth: 980, minHeight: 560)
+        }
+
         Window("Profiler", id: "profiler") {
             ProfilerView()
                 .environmentObject(vm)
