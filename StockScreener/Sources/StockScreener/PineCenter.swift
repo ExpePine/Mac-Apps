@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Charts
 
 // Your Pine Script indicators inside the app: kept here, run by PineEngine on each stock, shown on the delivery chart
 // (drawn, or as a legend number), as marks on candles, and as Filter columns usable in formulas.
@@ -94,13 +95,67 @@ final class PineColumns: @unchecked Sendable {
 
     func program(_ s: PineScript) -> PineProgram {
         if let p = programs[s.source] { return p }
-        let p = PineParser.parse(s.source)
+        var p = PineParser.parse(s.source)
+        // app columns written as names (LINE_STEPS) or col("…"); sheet columns the same way
+        let words = Set(Self.identifiers(s.source))
+        let quoted = Self.colArgs(s.source)
+        let heads = Set(vm?.table.headers ?? [])
+        p.appColumns = DeliveryColumns.plainNames.filter { words.contains($0) || quoted.contains($0) }.sorted()
+        for h in heads where !DeliveryColumns.plainNames.contains(h) && (words.contains(h) || quoted.contains(h)) && !p.sheetColumns.contains(h) {
+            if h.first?.isUppercase == true || quoted.contains(h) { p.sheetColumns.append(h) }
+        }
         if programs.count > 40 { programs = [:] }
         programs[s.source] = p
         return p
     }
 
     // MARK: inputs
+
+    static func identifiers(_ src: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: #"\b[A-Za-z_][A-Za-z0-9_]*\b"#) else { return [] }
+        let ns = src as NSString
+        return re.matches(in: src, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+    }
+    static func colArgs(_ src: String) -> Set<String> {
+        guard let re = try? NSRegularExpression(pattern: #"(?:col|sheet)\(\s*"([^"]+)"\s*\)"#) else { return [] }
+        let ns = src as NSString
+        return Set(re.matches(in: src, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) })
+    }
+
+    /// The app's columns for one stock, day by day (last `bars` days; earlier days na) — worked out off the main thread.
+    nonisolated static func appSeries(_ s: DeliverySeries, days: [String], cols: [String], bars: Int) async -> [String: [Double]] {
+        guard !cols.isEmpty else { return [:] }
+        return await Task.detached(priority: .userInitiated) { () -> [String: [Double]] in
+            var out: [String: [Double]] = Dictionary(uniqueKeysWithValues: cols.map { ($0, [Double](repeating: .nan, count: days.count)) })
+            let from = max(0, days.count - bars)
+            for k in from..<days.count {
+                let c = DeliveryColumns.of(s, latestDay: days[k], extras: true)
+                for n in cols { if let v = c.value(n) { out[n]![k] = v } }
+            }
+            return out
+        }.value
+    }
+
+    /// App columns for every stock on the last `bars` days (one pass over all stocks per day) — for Filter columns.
+    private func appSeriesAll(_ cols: [String], days: [String], bars: Int) async -> [String: [String: [Double]]] {
+        guard !cols.isEmpty else { return [:] }
+        let b = DeliveryCenter.shared.book
+        var out: [String: [String: [Double]]] = [:]          // stock → column → values by day
+        let from = max(0, days.count - bars)
+        for k in from..<days.count {
+            if Task.isCancelled { break }
+            let d = days[k]
+            let all = await Task.detached(priority: .utility) { DeliveryColumns.all(b, asOf: d, extras: true) }.value
+            for (sym, c) in all {
+                for n in cols {
+                    if out[sym]?[n] == nil { out[sym, default: [:]][n] = [Double](repeating: .nan, count: days.count) }
+                    if let v = c.value(n) { out[sym]![n]![k] = v }
+                }
+            }
+            columnsStatus = "App columns for scripts: day \(k - from + 1)/\(days.count - from)"
+        }
+        return out
+    }
 
     /// One stock's daily data for a script: the NSE delivery days are the bars.
     func input(_ symbol: String, bars: Int? = nil, sheetColumns: [String] = []) -> PineInput? {
@@ -194,6 +249,10 @@ final class PineColumns: @unchecked Sendable {
         await loadSheetColumns(p.sheetColumns)
         guard var inp = input(symbol, sheetColumns: p.sheetColumns) else { return (p, nil, nil) }
         inp.others = others(p, except: symbol)
+        if !p.appColumns.isEmpty, let s = DeliveryCenter.shared.book.series[symbol.uppercased()] {
+            let a = await Self.appSeries(s, days: inp.days, cols: p.appColumns, bars: Self.appBars)
+            for (k, v) in a { inp.series[k] = v }
+        }
         let r = await Task.detached(priority: .userInitiated) { PineRun(p, inp).run() }.value
         return (p, r, inp)
     }
@@ -268,8 +327,12 @@ final class PineColumns: @unchecked Sendable {
         return out
     }
 
+    /// How many recent days the app's own columns are filled in for scripts (older days are na).
+    static var appBars: Int { UserDefaults.standard.object(forKey: "pine.appBars") as? Int ?? 250 }
+
     static func defaultOut(_ p: PinePlot) -> PineOut {
         var o = PineOut()
+        o.filter = p.kind != "hline" && p.kind != "bg" && p.kind != "barcolor"   // every result is a Filter column unless you turn it off
         if p.kind == "shape" || p.kind == "alert" || p.kind == "label" { o.show = "marks" }
         if p.kind == "bg" || p.kind == "barcolor" { o.show = "chart"; o.legend = false }
         return o
@@ -318,6 +381,8 @@ final class PineColumns: @unchecked Sendable {
                 for (t, o) in s.outputs where o.filter { let nm = Self.columnName(s, t, o); if !names.contains(nm) { names.append(nm) } }
                 await loadSheetColumns(p.sheetColumns)
             }
+            let needApp = Array(Set(jobs.flatMap { $0.1.appColumns })).sorted()
+            let appAll = await appSeriesAll(needApp, days: axis, bars: min(bars, Self.appBars))
             let total = Double(max(1, syms.count * jobs.count))
             var done = 0.0
             for (s, p) in jobs {
@@ -330,6 +395,10 @@ final class PineColumns: @unchecked Sendable {
                     let inputs: [PineInput] = chunk.compactMap { sym -> PineInput? in
                         guard var i = input(sym, bars: bars, sheetColumns: p.sheetColumns) else { return nil }
                         i.others = shared
+                        if let m = appAll[sym] {                // align the app columns to this stock's days
+                            let pos = Dictionary(axis.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+                            for n in p.appColumns { if let a = m[n] { i.series[n] = i.days.map { d in pos[d].map { a[$0] } ?? .nan } } }
+                        }
                         return i
                     }
                     let results: [(String, [String], PineResult)] = await Task.detached(priority: .utility) {
@@ -415,6 +484,7 @@ struct PineView: View {
     @State private var groqText: String?
     @State private var groqError: String?
     @State private var showHelp = false
+    @State private var previewWork: DispatchWorkItem?
 
     var body: some View {
         HSplitView {
@@ -433,7 +503,7 @@ struct PineView: View {
             HStack {
                 Text("Pine scripts").font(.headline)
                 Spacer()
-                Button { newScript() } label: { Image(systemName: "plus") }.help("New script (paste a Pine indicator)")
+                Button { newScriptPlain() } label: { Image(systemName: "plus") }.help("New script (paste a Pine indicator)")
             }
             List(selection: $selected) {
                 ForEach(pc.scripts) { s in
@@ -467,7 +537,9 @@ struct PineView: View {
                 Button { Task { await fixWithGroq() } } label: { Label("Fix with Groq", systemImage: "wand.and.stars") }
                     .disabled(groqBusy || draft.source.isEmpty)
                     .help("Groq rewrites the parts the app can't run (request.security, arrays, labels …) — you review it before it's used")
-                Button("Save & install") { install() }.keyboardShortcut("s", modifiers: .command).disabled(draft.source.isEmpty)
+                Menu { ForEach(PineTemplates.all, id: \.0) { t in Button(t.0) { useTemplate(t) } } } label: { Label("Templates", systemImage: "doc.on.doc") }
+                    .fixedSize().help("Ready-made scripts using the app's columns — pick one, then change it")
+                Button("Save & install") { Task { await install() } }.keyboardShortcut("s", modifiers: .command).disabled(draft.source.isEmpty)
                 Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
                     .popover(isPresented: $showHelp) { help }
             }
@@ -475,6 +547,9 @@ struct PineView: View {
                 .font(.system(size: 12, design: .monospaced))
                 .frame(minHeight: 220)
                 .border(Color.secondary.opacity(0.3))
+                .onChange(of: draft.source) { _ in schedulePreview() }          // live preview while you type
+            Text("Use the app's columns by name — LINE_STEPS, JMP, VDP, DELSMA … — or col(\"HI/T3\") for names with symbols. Each result becomes a Filter column (P_…) after Save & install.")
+                .font(.caption2).foregroundStyle(.secondary)
             if let g = groqText { groqPanel(g) }
             if let e = groqError { Text(e).font(.caption).foregroundStyle(.red) }
             status
@@ -518,8 +593,17 @@ struct PineView: View {
         let o = draft.outputs[pl.title] ?? PineCenter.defaultOut(pl)
         let lastV = pl.values.last(where: { !$0.isNaN })
         let hits = pl.values.filter { !$0.isNaN }.count
+        let recent = Array(pl.values.suffix(120).enumerated())
+        let allNa = !isShape && !isColour && lastV == nil
         return HStack(spacing: 8) {
             Circle().fill(Color(pine: o.color ?? pl.color) ?? .blue).frame(width: 9, height: 9)
+            if !isShape && !isColour && !allNa {
+                Chart(recent.filter { !$0.element.isNaN }, id: \.offset) { p in
+                    LineMark(x: .value("i", p.offset), y: .value("v", p.element)).foregroundStyle(Color(pine: o.color ?? pl.color) ?? .blue)
+                }
+                .chartXAxis(.hidden).chartYAxis(.hidden).frame(width: 90, height: 22)
+            }
+            if allNa { Text("always na — \(unknownNames())").font(.caption2).foregroundStyle(.orange).lineLimit(2).frame(width: 220, alignment: .leading) }
             Text(pl.title).font(.caption.monospaced()).frame(width: 160, alignment: .leading).lineLimit(1)
             Text(isShape || isColour ? "\(hits) days" : (lastV.map { String(format: abs($0) >= 1000 ? "%.0f" : "%.3f", $0) } ?? "na"))
                 .font(.caption.monospacedDigit()).frame(width: 70, alignment: .trailing)
@@ -572,6 +656,7 @@ struct PineView: View {
     private var help: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("What scripts can use").font(.headline)
+            Text("The app's columns are series too: write LINE_STEPS, JMP, VDP, DELSMA, HI_STEPS … (or col(\"HI/T3\") for names with symbols), with history [1] and ta.* like any series — filled in for the last \(PineCenter.appBars) days. Your sheet's columns the same way (on days the app stored the sheet).")
             Text("Bars are NSE trading days (daily). Series: open high low close volume hl2 hlc3 ohlc4 bar_index · deliv_qty deliv_pct deliv_value nse_close · delsmac (DELSMAC) · dealsize dealbuy dealsell (₹ Cr) · sheet(\"COLUMN\") = a column of your sheet on days the app stored it.")
             Text("Runs: variables, var, :=, if / else, for, functions (=>), ternary, x[n], ta.* (sma ema rma wma vwma stdev highest lowest change roc rsi crossover crossunder percentrank barssince valuewhen atr macd bb cci mfi …), math.*, input.*, plot, plotshape, plotchar, hline, alertcondition.")
             Text("Also: if / switch as values (x = if …), switch, while, break / continue, arrays (array.* and a.push(…)), bgcolor (shades the chart), barcolor (colours candles), label.new (marks), request.security — other NSE stocks (\"NSE:XYZ\") and W / M / 3M / 12M bars built from the daily ones.")
@@ -589,7 +674,7 @@ struct PineView: View {
         selected = s.id; draft = s; program = nil; result = nil; groqText = nil; groqError = nil
     }
 
-    private func newScript() {
+    private func newScriptPlain() {
         var s = PineScript()
         s.name = "Indicator \(pc.scripts.count + 1)"
         s.source = "//@version=5\nindicator(\"My indicator\")\nplot(ta.sma(close, 20), title = \"SMA 20\")\n"
@@ -603,7 +688,37 @@ struct PineView: View {
         if draft.id == id { draft.enabled = s.enabled }
     }
 
-    private func install() {
+    private func schedulePreview() {
+        previewWork?.cancel()
+        let w = DispatchWorkItem { Task { @MainActor in await check() } }
+        previewWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: w)
+    }
+
+    private func useTemplate(_ t: (String, String)) {
+        var s = PineScript()
+        s.name = t.0; s.source = t.1
+        pc.scripts.append(s)
+        select(s)
+        Task { await check() }
+    }
+
+    /// Capitalised names in the script that aren't app columns, sheet columns or the script's own variables.
+    private func unknownNames() -> String {
+        let words = Set(PineCenter.identifiers(draft.source))
+        let heads = Set(vm.table.headers)
+        let declared = Set(draft.source.split(whereSeparator: \.isNewline).compactMap { line -> String? in
+            let t = line.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "var ", with: "")
+            guard let eq = t.firstIndex(of: "=") else { return nil }
+            return t[..<eq].trimmingCharacters(in: CharacterSet(charactersIn: " :+-*/")).split(separator: " ").last.map(String.init)
+        })
+        let odd = words.filter { w in w.first?.isUppercase == true && w.count > 1 && !DeliveryColumns.plainNames.contains(w) && !heads.contains(w) && !declared.contains(w) }
+        return odd.isEmpty ? "the values it needs may be missing on this stock" : "not known: " + odd.sorted().prefix(4).joined(separator: ", ")
+    }
+
+    private func install() async {
+        if result == nil { await check() }
+        for pl in result?.plots ?? [] where draft.outputs[pl.title] == nil { draft.outputs[pl.title] = PineCenter.defaultOut(pl) }
         if let i = pc.scripts.firstIndex(where: { $0.id == draft.id }) { pc.scripts[i] = draft } else { pc.scripts.append(draft) }
         selected = draft.id
         if draft.outputs.values.contains(where: { $0.filter }) || !PineColumns.shared.names.isEmpty { pc.computeColumns() }
@@ -667,4 +782,59 @@ struct PineButton: View {
         .buttonStyle(.borderless).fixedSize()
         .help("Your Pine Script indicators: paste one, check it, choose where each output shows (legend, chart, marks, Filter column)")
     }
+}
+
+
+/// Ready-made scripts that use the app's columns.
+enum PineTemplates {
+    static let all: [(String, String)] = [
+        ("Crossover: LINE_STEPS above HI_STEPS", """
+        //@version=5
+        indicator("LINE over HI steps")
+        up = ta.crossover(LINE_STEPS, HI_STEPS)
+        plotshape(up, title = "Crossed up", style = shape.triangleup, location = location.belowbar, color = color.green)
+        plot(LINE_STEPS - HI_STEPS, title = "Gap")
+        """),
+        ("Percent rank of any column (JP)", """
+        //@version=5
+        indicator("Rank of JP")
+        len = input.int(300, "Days")
+        plot(ta.percentrank(JP, len), title = "JP rank")
+        """),
+        ("Streak: days in a row VDP > 80", """
+        //@version=5
+        indicator("VDP streak")
+        var streak = 0
+        streak := VDP > 80 ? streak + 1 : 0
+        plot(streak, title = "Streak")
+        """),
+        ("Divergence: price down, delivery up (22 d)", """
+        //@version=5
+        indicator("Price down, delivery up")
+        n = input.int(22, "Days")
+        priceDown = close < close[n]
+        delivUp = DELIV_LINE > DELIV_LINE[n]
+        plotshape(priceDown and delivUp, title = "Divergence", style = shape.circle, location = location.belowbar, color = color.orange)
+        plot((DELIV_LINE / DELIV_LINE[n] - 1) * 100 - (close / close[n] - 1) * 100, title = "Gap %")
+        """),
+        ("Z-score of a column (VD, 66 d)", """
+        //@version=5
+        indicator("VD z-score")
+        n = input.int(66, "Days")
+        z = (VD - ta.sma(VD, n)) / ta.stdev(VD, n)
+        plot(z, title = "VD z")
+        """),
+        ("New 100-day high in the delivery line", """
+        //@version=5
+        indicator("Delivery line new high")
+        hi = ta.highest(DELIV_LINE, 100)
+        plotshape(DELIV_LINE >= hi and DELIV_LINE[1] < hi[1], title = "New high", style = shape.triangleup, location = location.belowbar, color = color.lime)
+        """),
+        ("JP spike with price flat", """
+        //@version=5
+        indicator("Delivery jump, price flat")
+        spike = JP > 1.5 and math.abs(CP - 1) < 0.02
+        plotshape(spike, title = "Quiet jump", style = shape.diamond, location = location.belowbar, color = color.aqua)
+        """),
+    ]
 }

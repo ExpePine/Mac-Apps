@@ -55,6 +55,7 @@ struct PineProgram {
     var functions: [String: ([String], [PStmt])] = [:]
     var issues: [String] = []                    // what can't run (with line numbers)
     var sheetColumns: [String] = []              // sheet("COL") used
+    var appColumns: [String] = []                // the app's own columns used (LINE_STEPS, JMP, col("HI/T3") …)
     var securitySymbols: [String] = []           // other stocks request.security asks for
     var sites = 0
 }
@@ -580,7 +581,7 @@ final class PineRun {
         "nz", "na", "fixnan", "int", "float", "bool", "str.tostring", "str.format", "str.contains", "color.new", "color.rgb",
         "input", "input.int", "input.float", "input.bool", "input.source", "input.string", "input.color", "input.timeframe",
         "input.session", "input.symbol", "input.price", "input.time", "input.text_area",
-        "plot", "plotshape", "plotchar", "hline", "alertcondition", "alert", "sheet", "bgcolor", "barcolor", "label.new",
+        "plot", "plotshape", "plotchar", "hline", "alertcondition", "alert", "sheet", "col", "bgcolor", "barcolor", "label.new",
         "request.security", "security",
         "sma", "ema", "rma", "wma", "stdev", "highest", "lowest", "change", "mom", "roc", "rsi", "crossover", "crossunder",
         "cross", "percentrank", "barssince", "valuewhen", "cum", "atr", "abs", "max", "min", "round", "floor", "ceil",
@@ -781,6 +782,9 @@ final class PineRun {
         case "ta.obv": return .n(.nan)
         default: break
         }
+        // the app's columns (LINE_STEPS, VDP …) and your sheet's columns, read as series by name
+        if input.series[name] != nil { return .n(src(name, k)) }
+        if let a = input.sheet[name] { let i = bar - k; return .n(i >= 0 && i < a.count ? a[i] : .nan) }
         if let c = Self.colors[name] { return .s(c) }
         if name.hasPrefix("color.") { return .s("#2962FF") }
         if name.hasPrefix("location.") || name.hasPrefix("shape.") || name.hasPrefix("size.") || name.hasPrefix("plot.style")
@@ -910,6 +914,11 @@ final class PineRun {
         case "sheet":
             guard let e = args.first, case .str(let c) = e, let a = input.sheet[c], bar < a.count else { return .n(.nan) }
             return .n(a[bar])
+        case "col":                                         // col("HI/T3"): any app or sheet column by its name
+            guard let e = args.first, case .str(let c) = e else { return .n(.nan) }
+            if input.series[c] != nil { return .n(src(c, 0)) }
+            if let a = input.sheet[c], bar < a.count { return .n(a[bar]) }
+            return .n(.nan)
         case "input", "input.int", "input.float", "input.bool", "input.string", "input.color", "input.timeframe",
              "input.session", "input.symbol", "input.price", "input.time", "input.text_area", "input.source":
             guard let e = arg(args, named, 0, ["defval"]) else { return .n(.nan) }
