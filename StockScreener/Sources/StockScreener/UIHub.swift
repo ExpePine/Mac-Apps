@@ -31,6 +31,7 @@ enum AppWindows {
         AppWindowGroup(name: "Market & gainers", icon: "flame", windows: [
             AppWindow(title: "Daily Gainers", id: "gainers", icon: "flame", shortcut: "⇧⌘G", note: "live, with indices and news"),
             AppWindow(title: "DEL chart", id: "delchart", icon: "chart.bar.xaxis", shortcut: "", note: "market-wide delivered vs traded value"),
+            AppWindow(title: "EXPE PINE", id: "expepine", icon: "calendar.badge.checkmark", shortcut: "", note: "studies from your own signal dates in a sheet tab (stock, 1, day, month, year …): signals per day, did they work, big-move lift, notes"),
             AppWindow(title: "Pure counts", id: "purecounts", icon: "chart.xyaxis.line", shortcut: "", note: "how many stocks met each of your conditions on every past day — one line per condition, kept up to date"),
             AppWindow(title: "Multibagger comparo", id: "mbcompare", icon: "rectangle.split.2x1", shortcut: "", note: "two multibaggers side by side (Chart 1 / 2 / Delivery) with your conditions as buttons — green where both had it"),
             AppWindow(title: "Kill chain", id: "killchain", icon: "link", shortcut: "", note: "hindsight: a year's chain of ≥30% hops (monthly, or exit at +30% and jump on) — you pick each hop; market cap, traded value, your formula"),

@@ -196,6 +196,12 @@ struct StockScreenerApp: App {
                 .frame(minWidth: 980, minHeight: 560)
         }
 
+        Window("EXPE PINE", id: "expepine") {
+            ExpePineView()
+                .environmentObject(vm)
+                .frame(minWidth: 900, minHeight: 600)
+        }
+
         Window("Profiler", id: "profiler") {
             ProfilerView()
                 .environmentObject(vm)

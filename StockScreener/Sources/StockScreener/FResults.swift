@@ -34,7 +34,8 @@ import UniformTypeIdentifiers
     static let shared = FResults()
     @Published var formulaKey = ""
     @Published var title = ""
-    func open(_ key: String, title: String) { formulaKey = key; self.title = title }
+    @Published var external: [String: [String]?]?          // a study's own days (Expe Pine) instead of Formula counts
+    func open(_ key: String, title: String, counts: [String: [String]?]? = nil) { formulaKey = key; self.title = title; external = counts }
 }
 
 /// Every day's stocks for one formula in one sortable table — returns after 5 / 15 / 30 days, till date, best,
@@ -132,8 +133,8 @@ struct FResultsView: View {
     }
 
     private func build() {
-        let byDay = c.counts[fr.formulaKey] ?? [:]
-        let last = c.days.last
+        let byDay = fr.external ?? c.counts[fr.formulaKey] ?? [:]
+        let last = fr.external == nil ? c.days.last : DeliveryCenter.shared.book.days.last
         var out: [R] = []
         for (day, v) in byDay {
             guard let syms = v else { continue }
