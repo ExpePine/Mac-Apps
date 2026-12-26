@@ -9,6 +9,7 @@ struct ExpeStudy: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var link: String
+    var tab: String? = "Sheet20"                 // which tab, when the link doesn't point at one (no gid=)
     var byDay: [String: [String]] = [:]          // day → stocks
     var imported: Date?
     var signals: Int { byDay.values.reduce(0) { $0 + $1.count } }
@@ -52,8 +53,14 @@ struct ExpeStudy: Codable, Identifiable, Equatable {
     }
 
     func importStudy(_ id: UUID) {
-        guard let i = studies.firstIndex(where: { $0.id == id }), let u = SheetService.csvURL(from: studies[i].link) else {
+        guard let i = studies.firstIndex(where: { $0.id == id }), var u = SheetService.csvURL(from: studies[i].link) else {
             status = "⚠ That doesn't look like a Google Sheet link"; return
+        }
+        // a link without gid= opens the first tab: ask for the tab by name instead
+        if let t = studies[i].tab?.trimmingCharacters(in: .whitespaces), !t.isEmpty, !studies[i].link.contains("gid="),
+           var c = URLComponents(url: u, resolvingAgainstBaseURL: false) {
+            c.queryItems = (c.queryItems ?? []) + [URLQueryItem(name: "sheet", value: t)]
+            if let x = c.url { u = x }
         }
         busy = true; status = "Importing \(studies[i].name)…"
         Task {
@@ -78,6 +85,7 @@ struct ExpePineView: View {
     @State private var selected: UUID?
     @State private var newName = ""
     @State private var newLink = ""
+    @State private var newTab = "Sheet20"
     @State private var popDay: String?
     @State private var stats: Stats?
     @AppStorage("lead.gain") private var leadGain = 30.0
@@ -116,13 +124,14 @@ struct ExpePineView: View {
             Divider()
             Text("New study").font(.caption.bold())
             TextField("Name, e.g. LINE_STEPS test", text: $newName).textFieldStyle(.roundedBorder)
-            TextField("Sheet tab link (Sheet20 …)", text: $newLink).textFieldStyle(.roundedBorder)
+            TextField("Sheet link", text: $newLink).textFieldStyle(.roundedBorder)
+            TextField("Tab name", text: $newTab).textFieldStyle(.roundedBorder)
             Button("Add & import") {
-                let s = ExpeStudy(name: newName.isEmpty ? "Study \(ec.studies.count + 1)" : newName, link: newLink)
+                let s = ExpeStudy(name: newName.isEmpty ? "Study \(ec.studies.count + 1)" : newName, link: newLink, tab: newTab)
                 ec.studies.append(s); selected = s.id; ec.importStudy(s.id); newName = ""; newLink = ""
             }
             .disabled(newLink.trimmingCharacters(in: .whitespaces).isEmpty)
-            Text("Rows: A = stock, B = 1 (dummy), then day, month, year in threes. Open the tab you want before copying its link, so the link points at that tab.")
+            Text("Rows: A = stock, B = 1 (dummy), then day, month, year in threes. The tab is found by its name (or by the link's gid= if it has one).")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(8)
@@ -134,6 +143,10 @@ struct ExpePineView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(s.name).font(.title3.bold())
+                    Text("tab").font(.caption).foregroundStyle(.secondary)
+                    TextField("Sheet20", text: Binding(get: { s.tab ?? "" }, set: { v in
+                        if let i = ec.studies.firstIndex(where: { $0.id == s.id }) { ec.studies[i].tab = v } }))
+                        .frame(width: 110).textFieldStyle(.roundedBorder)
                     Spacer()
                     if ec.busy { ProgressView().controlSize(.small) }
                     Button("Re-import") { ec.importStudy(s.id) }.disabled(ec.busy)
