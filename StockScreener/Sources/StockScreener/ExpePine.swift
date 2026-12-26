@@ -53,14 +53,15 @@ struct ExpeStudy: Codable, Identifiable, Equatable {
             let sym = SymbolBook.clean(c[0])
             guard !sym.isEmpty, let j = (1..<c.count).first(where: { int(c[$0]) == 1 && !c[$0].contains("/") }) else { continue }
             rows += 1
+            // every day, month, year three in the rest of the row (side by side, or further right past OK / links)
             var i = j + 1
             while i + 2 < c.count {
-                guard let d = int(c[i]), let m = int(c[i + 1]), var y = int(c[i + 2]) else { break }
+                guard let d = int(c[i]), let m = int(c[i + 1]), var y = int(c[i + 2]) else { i += 1; continue }
                 if y < 100 { y += 2000 }
                 if (1...31).contains(d), (1...12).contains(m), (1990...2100).contains(y) {
                     out[String(format: "%04d-%02d-%02d", y, m, d), default: []].insert(sym)
-                } else { bad += 1 }
-                i += 3
+                    i += 3
+                } else { bad += 1; i += 1 }
             }
         }
         return (out.mapValues { $0.sorted() }, rows, bad)
