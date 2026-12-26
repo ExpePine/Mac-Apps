@@ -27,25 +27,39 @@ struct ExpeStudy: Codable, Identifiable, Equatable {
     }
     private func save() { if let d = try? JSONEncoder().encode(studies) { try? d.write(to: Self.url, options: .atomic) } }
 
-    /// "TCS, 1, 2, 12, 2026, 15, 12, 2026" → TCS on 2026-12-02 and 2026-12-15.
+    /// One CSV line → cells (quotes respected: Google writes "2,026.00" with the comma inside quotes).
+    static func cells(_ line: Substring) -> [String] {
+        var out: [String] = [], cur = "", q = false
+        var it = line.makeIterator()
+        while let ch = it.next() {
+            if ch == "\"" { q.toggle() } else if ch == "," && !q { out.append(cur); cur = "" } else { cur.append(ch) }
+        }
+        out.append(cur)
+        return out.map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+    /// "2,026.00" → 2026; "∅" / blank → nil.
+    static func int(_ s: String) -> Int? {
+        Double(s.replacingOccurrences(of: ",", with: "")).flatMap { $0.isFinite ? Int($0.rounded()) : nil }
+    }
+
+    /// Row: A = stock, then (after any other columns, e.g. a scrape date) the dummy 1, then day, month, year in threes.
+    /// "TCS, 12/25/2026, 1, 3, 8, 2026, OK, https…" → TCS on 2026-08-03. "∅" dates are skipped.
     static func parse(_ text: String) -> (byDay: [String: [String]], rows: Int, bad: Int) {
         var out: [String: Set<String>] = [:]
         var rows = 0, bad = 0
         for line in text.split(whereSeparator: \.isNewline) {
-            let c = line.split(separator: ",", omittingEmptySubsequences: false)
-                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"\t")) }
+            let c = cells(line)
             guard c.count >= 5 else { continue }
             let sym = SymbolBook.clean(c[0])
-            guard !sym.isEmpty, Double(c[1]) != nil else { continue }       // header or blank rows
+            guard !sym.isEmpty, let j = (1..<c.count).first(where: { int(c[$0]) == 1 && !c[$0].contains("/") }) else { continue }
             rows += 1
-            var i = 2
+            var i = j + 1
             while i + 2 < c.count {
-                if let d = Int(c[i]), let m = Int(c[i + 1]), var y = Int(c[i + 2]) {
-                    if y < 100 { y += 2000 }
-                    if (1...31).contains(d), (1...12).contains(m), (1990...2100).contains(y) {
-                        out[String(format: "%04d-%02d-%02d", y, m, d), default: []].insert(sym)
-                    } else { bad += 1 }
-                }
+                guard let d = int(c[i]), let m = int(c[i + 1]), var y = int(c[i + 2]) else { break }
+                if y < 100 { y += 2000 }
+                if (1...31).contains(d), (1...12).contains(m), (1990...2100).contains(y) {
+                    out[String(format: "%04d-%02d-%02d", y, m, d), default: []].insert(sym)
+                } else { bad += 1 }
                 i += 3
             }
         }
@@ -133,7 +147,7 @@ struct ExpePineView: View {
                 ec.studies.append(s); selected = s.id; ec.importStudy(s.id); newName = ""; newLink = ""
             }
             .disabled(newLink.trimmingCharacters(in: .whitespaces).isEmpty)
-            Text("Rows: A = stock, B = 1 (dummy), then day, month, year in threes. The tab is found by its name (or by the link's gid= if it has one).")
+            Text("Rows: A = stock, then the dummy 1 and day, month, year (more threes after it if a stock has several dates). Rows with ∅ have no date and are skipped.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(8)
