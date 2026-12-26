@@ -84,8 +84,8 @@ struct ExpePineView: View {
     @ObservedObject private var ec = ExpeCenter.shared
     @State private var selected: UUID?
     @State private var newName = ""
-    @State private var newLink = ""
-    @State private var newTab = "Sheet20"
+    @AppStorage("expe.link") private var newLink = ""          // the one sheet + tab you keep updating (kept on this Mac only)
+    @AppStorage("expe.tab") private var newTab = "Sheet20"
     @State private var popDay: String?
     @State private var stats: Stats?
     @AppStorage("lead.gain") private var leadGain = 30.0
@@ -122,11 +122,13 @@ struct ExpePineView: View {
                 }
             }
             Divider()
-            Text("New study").font(.caption.bold())
-            TextField("Name, e.g. LINE_STEPS test", text: $newName).textFieldStyle(.roundedBorder)
+            Text("Your sheet (set once)").font(.caption.bold())
             TextField("Sheet link", text: $newLink).textFieldStyle(.roundedBorder)
             TextField("Tab name", text: $newTab).textFieldStyle(.roundedBorder)
-            Button("Add & import") {
+            Divider()
+            Text("New study = the dates in the sheet right now, saved under a name").font(.caption.bold())
+            TextField("Name, e.g. LINE_STEPS test", text: $newName).textFieldStyle(.roundedBorder)
+            Button("Import as a new study") {
                 let s = ExpeStudy(name: newName.isEmpty ? "Study \(ec.studies.count + 1)" : newName, link: newLink, tab: newTab)
                 ec.studies.append(s); selected = s.id; ec.importStudy(s.id); newName = ""; newLink = ""
             }
@@ -143,14 +145,10 @@ struct ExpePineView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(s.name).font(.title3.bold())
-                    Text("tab").font(.caption).foregroundStyle(.secondary)
-                    TextField("Sheet20", text: Binding(get: { s.tab ?? "" }, set: { v in
-                        if let i = ec.studies.firstIndex(where: { $0.id == s.id }) { ec.studies[i].tab = v } }))
-                        .frame(width: 110).textFieldStyle(.roundedBorder)
                     Spacer()
                     if ec.busy { ProgressView().controlSize(.small) }
-                    Button("Re-import") { ec.importStudy(s.id) }.disabled(ec.busy)
-                        .help("Fetch the tab again — picks up dates you've added")
+                    Button("Update from sheet") { ec.importStudy(s.id) }.disabled(ec.busy)
+                        .help("Replace this study's dates with what's in the sheet now (notes are kept). For a new experiment, use Import as a new study instead.")
                     Button { FResults.shared.open("expe|" + s.id.uuidString, title: s.name, counts: perDay); openWindow(id: "fresults") } label: {
                         Label("All days in a table", systemImage: "tablecells")
                     }.disabled(s.byDay.isEmpty)
