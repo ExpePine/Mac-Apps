@@ -1126,22 +1126,32 @@ struct PriceT3Settings: View {
     var onApply: () -> Void = {}
     @State private var fast = PriceT3.fast
     @State private var slow = PriceT3.slow
+    @State private var fastM = PriceT3.fastM
+    @State private var slowM = PriceT3.slowM
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("T3 on daily prices (Yahoo)").font(.headline)
             row("T3_FAST", $fast)
             row("T3_SLOW", $slow)
+            Text("On monthly bars").font(.headline)
+            row("T3_FAST_M", $fastM)
+            row("T3_SLOW_M", $slowM)
+            Text("Monthly: one bar per month (the month in progress counts). T3FM / T3SM = 1 when this month's line is above last month's. Keep lengths short — 6 × length months of prices are needed.")
+                .font(.caption2).foregroundStyle(.secondary).frame(width: 460, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             Text("gd(src, length) = ta.ema(src, length) × (1 + factor) − ta.ema(ta.ema(src, length), length) × factor;  T3 = gd(gd(gd(src))). Tilson's classic factor is 0.7. Needs about 6 × length days of prices. T3F / T3S = 1 when the line rose since the previous day, else 0.")
                 .font(.caption2).foregroundStyle(.secondary).frame(width: 460, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Defaults") { fast = PriceT3(length: 8, factor: 0.7, source: "close"); slow = PriceT3(length: 21, factor: 0.7, source: "close") }
+                Button("Defaults") {
+                    fast = PriceT3(length: 8, factor: 0.7, source: "close"); slow = PriceT3(length: 21, factor: 0.7, source: "close")
+                    fastM = PriceT3(length: 3, factor: 0.7, source: "close"); slowM = PriceT3(length: 6, factor: 0.7, source: "close")
+                }
                 Spacer()
-                Button("Apply") { fast.save("t3fast"); slow.save("t3slow"); vm.setTableKeepingRaw(); onApply() }
+                Button("Apply") { fast.save("t3fast"); slow.save("t3slow"); fastM.save("t3fastM"); slowM.save("t3slowM"); vm.setTableKeepingRaw(); onApply() }
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .onAppear { fast = PriceT3.fast; slow = PriceT3.slow }
+        .onAppear { fast = PriceT3.fast; slow = PriceT3.slow; fastM = PriceT3.fastM; slowM = PriceT3.slowM }
     }
 
     private func row(_ name: String, _ v: Binding<PriceT3>) -> some View {

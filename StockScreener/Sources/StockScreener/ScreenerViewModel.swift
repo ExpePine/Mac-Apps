@@ -315,6 +315,10 @@ final class ScreenerViewModel: ObservableObject {
             UserDefaults.standard.set(true, forKey: "cols.added10")
             for n in ["T3F", "T3S"] where !settings.filterColumns.contains(n) { settings.filterColumns.append(n) }
         }
+        if !settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "t3m.added") {
+            UserDefaults.standard.set(true, forKey: "t3m.added")
+            for n in ["T3FM", "T3SM"] where !settings.filterColumns.contains(n) { settings.filterColumns.append(n) }
+        }
         // NSE results dates → EARNINGS / EARN_DATE columns (downloaded once a day)
         if !settings.filterColumns.isEmpty && !UserDefaults.standard.bool(forKey: "cols.addedEarnings") {
             UserDefaults.standard.set(true, forKey: "cols.addedEarnings")
@@ -674,16 +678,23 @@ final class ScreenerViewModel: ObservableObject {
         let sName = t.index(of: "T3_SLOW") == nil ? "T3_SLOW" : "T3_SLOW (Yahoo)"
         let fr = t.index(of: "T3F") == nil ? "T3F" : "T3F (Yahoo)"
         let sr = t.index(of: "T3S") == nil ? "T3S" : "T3S (Yahoo)"
+        let fm = PriceT3.fastM, sm = PriceT3.slowM
         let rows = t.rows.map { row -> SheetRow in
             let ser = priceBook.series(for: row.text(label))
             let a = ser.map { f.valueAndRising($0, on: day) }, b = ser.map { s.valueAndRising($0, on: day) }
             let av = a?.value, bv = b?.value
             let ar = a?.rising.map(Double.init), br = b?.rising.map(Double.init)       // 1 = T3 > T3[1], else 0
+            // the same on monthly bars: rising = this month's T3 above last month's
+            let mser = ser?.monthly()
+            let am = mser.map { fm.valueAndRising($0, on: day) }, bm = mser.map { sm.valueAndRising($0, on: day) }
+            let amv = am?.value, bmv = bm?.value
+            let amr = am?.rising.map(Double.init), bmr = bm?.rising.map(Double.init)
             func n(_ v: Double?, _ f: String) -> String { v.map { String(format: f, $0) } ?? "" }
-            return SheetRow(id: row.id, cells: row.cells + [n(av, "%.2f"), n(bv, "%.2f"), n(ar, "%.0f"), n(br, "%.0f")],
-                            numbers: row.numbers + [av, bv, ar, br])
+            return SheetRow(id: row.id, cells: row.cells + [n(av, "%.2f"), n(bv, "%.2f"), n(ar, "%.0f"), n(br, "%.0f"),
+                                                            n(amv, "%.2f"), n(bmv, "%.2f"), n(amr, "%.0f"), n(bmr, "%.0f")],
+                            numbers: row.numbers + [av, bv, ar, br, amv, bmv, amr, bmr])
         }
-        let extra = [fName, sName, fr, sr]
+        let extra = [fName, sName, fr, sr, "T3_FAST_M", "T3_SLOW_M", "T3FM", "T3SM"]
         return SheetTable(headers: t.headers + extra, rows: rows, originalHeaders: t.originalHeaders + extra)
     }
 

@@ -445,6 +445,9 @@ struct PriceT3: Codable, Equatable {
     static let sources = ["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"]
     static var fast: PriceT3 { load("t3fast", PriceT3(length: 8, factor: 0.7, source: "close")) }
     static var slow: PriceT3 { load("t3slow", PriceT3(length: 21, factor: 0.7, source: "close")) }
+    /// The same on monthly bars (T3_FAST_M / T3_SLOW_M, T3FM / T3SM). Short lengths: a few years of prices = few months.
+    static var fastM: PriceT3 { load("t3fastM", PriceT3(length: 3, factor: 0.7, source: "close")) }
+    static var slowM: PriceT3 { load("t3slowM", PriceT3(length: 6, factor: 0.7, source: "close")) }
     private static func load(_ k: String, _ d: PriceT3) -> PriceT3 {
         UserDefaults.standard.data(forKey: k).flatMap { try? JSONDecoder().decode(PriceT3.self, from: $0) } ?? d
     }

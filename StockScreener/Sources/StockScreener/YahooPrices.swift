@@ -11,6 +11,22 @@ struct PriceSeries: Codable {
     var highs: [Double]? = nil
     var lows: [Double]? = nil
 
+    /// Monthly bars: open = first open, high / low = the month's extremes, close = last close; each bar is dated on
+    /// its last trading day (the month in progress is a bar too).
+    func monthly() -> PriceSeries {
+        var d: [String] = [], c: [Double] = [], o: [Double] = [], h: [Double] = [], l: [Double] = []
+        let O = opens ?? closes, H = highs ?? closes, L = lows ?? closes
+        let full = O.count == closes.count && H.count == closes.count && L.count == closes.count
+        for i in closes.indices {
+            let oi = full ? O[i] : closes[i], hi = full ? H[i] : closes[i], li = full ? L[i] : closes[i]
+            if let last = d.last, last.prefix(7) == days[i].prefix(7) {
+                d[d.count - 1] = days[i]; c[c.count - 1] = closes[i]
+                h[h.count - 1] = max(h[h.count - 1], hi); l[l.count - 1] = min(l[l.count - 1], li)
+            } else { d.append(days[i]); c.append(closes[i]); o.append(oi); h.append(hi); l.append(li) }
+        }
+        return PriceSeries(days: d, closes: c, opens: o, highs: h, lows: l)
+    }
+
     /// The last `n` days (memory: the stored history grows with every daily merge).
     func suffix(_ n: Int) -> PriceSeries {
         guard closes.count > n else { return self }
