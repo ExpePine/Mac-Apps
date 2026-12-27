@@ -698,6 +698,48 @@ final class ScreenerViewModel: ObservableObject {
         return SheetTable(headers: t.headers + extra, rows: rows, originalHeaders: t.originalHeaders + extra)
     }
 
+    /// The price-T3 columns, worked out from Yahoo prices on any day (so Formula counts can count them on past days).
+    static let priceT3Names: Set<String> = ["T3_FAST", "T3_SLOW", "T3F", "T3S", "T3_FAST_M", "T3_SLOW_M", "T3FM", "T3SM"]
+
+    /// T3 columns as they were on `day` (prices up to that day; monthly bars end with that day's month so far).
+    func withPriceT3Values(_ t: SheetTable, asOf day: String, only: Set<String>) -> SheetTable {
+        guard let label = t.index(of: settings.labelColumn) ?? (t.headers.isEmpty ? nil : 0) else { return t }
+        let idx = only.compactMap { n in t.index(of: n).map { (n, $0) } }
+        guard !idx.isEmpty else { return t }
+        let f = PriceT3.fast, s = PriceT3.slow, fm = PriceT3.fastM, sm = PriceT3.slowM
+        let needM = idx.contains { ["T3_FAST_M", "T3_SLOW_M", "T3FM", "T3SM"].contains($0.0) }
+        let rows = t.rows.map { row -> SheetRow in
+            var cells = row.cells, nums = row.numbers
+            guard let full = priceBook.series(for: row.text(label)), let i = full.index(onOrBefore: day) else {
+                for (_, k) in idx where k < cells.count { cells[k] = ""; nums[k] = nil }
+                return SheetRow(id: row.id, cells: cells, numbers: nums)
+            }
+            let cut = PriceSeries(days: Array(full.days[...i]), closes: Array(full.closes[...i]),
+                                  opens: full.opens.map { Array($0[...min(i, $0.count - 1)]) },
+                                  highs: full.highs.map { Array($0[...min(i, $0.count - 1)]) },
+                                  lows: full.lows.map { Array($0[...min(i, $0.count - 1)]) })
+            let m = needM ? cut.monthly() : nil
+            for (n, k) in idx where k < cells.count {
+                var v: Double?
+                switch n {
+                case "T3_FAST": v = f.valueAndRising(cut, on: day).value
+                case "T3_SLOW": v = s.valueAndRising(cut, on: day).value
+                case "T3F": v = f.valueAndRising(cut, on: day).rising.map(Double.init)
+                case "T3S": v = s.valueAndRising(cut, on: day).rising.map(Double.init)
+                case "T3_FAST_M": v = m.flatMap { fm.valueAndRising($0, on: day).value }
+                case "T3_SLOW_M": v = m.flatMap { sm.valueAndRising($0, on: day).value }
+                case "T3FM": v = m.flatMap { fm.valueAndRising($0, on: day).rising.map(Double.init) }
+                case "T3SM": v = m.flatMap { sm.valueAndRising($0, on: day).rising.map(Double.init) }
+                default: continue
+                }
+                cells[k] = v.map { String(format: n.hasPrefix("T3_") ? "%.2f" : "%.0f", $0) } ?? ""
+                nums[k] = v
+            }
+            return SheetRow(id: row.id, cells: cells, numbers: nums)
+        }
+        return SheetTable(headers: t.headers, rows: rows, originalHeaders: t.originalHeaders)
+    }
+
     /// SHAPE: the close as a tiny text sparkline (▁▂▃▅▇), daily / weekly / monthly — its number is the % change
     /// over that stretch, so the column sorts.
     private func withShapeColumn(_ t: SheetTable) -> SheetTable {

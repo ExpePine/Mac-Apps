@@ -268,6 +268,9 @@ struct FFormula: Identifiable, Hashable {
                     if !isLive, let tt = table {
                         let need = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter { ScreenerViewModel.isDeliveryColumn($0) }) }
                         if !need.isEmpty { table = vm.withDeliveryValues(tt, asOf: d, only: need, who: "Formula counts") }
+                        // T3F / T3S / T3FM / T3SM … from prices as of that day (stored sheets don't have them)
+                        let px = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter { ScreenerViewModel.priceT3Names.contains($0) }) }
+                        if !px.isEmpty, let t2 = table { table = vm.withPriceT3Values(t2, asOf: d, only: px) }
                     }
                     if !lagSpecs.isEmpty, let tt = table {
                         table = Self.addLags(tt, specs: lagSpecs, label: label, day: d, k: k, days: evalDays, hist: &lagHist)
@@ -341,12 +344,12 @@ struct FFormula: Identifiable, Hashable {
     /// A formula that reads only columns the app computes from NSE delivery data (and Pine columns).
     static func deliveryOnly(_ f: FFormula, headers: [String]) -> Bool {
         let used = columns(of: f.group, headers: headers)
-        return !used.isEmpty && used.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) }
+        return !used.isEmpty && used.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) || ScreenerViewModel.priceT3Names.contains($0) }
     }
 
     /// Sheet columns a formula reads (none = can run on NSE-only days). Shown under each formula in Formula counts.
     func sheetColumns(_ f: FFormula, headers: [String]) -> [String] {
-        Self.columns(of: f.group, headers: headers).filter { !ScreenerViewModel.isDeliveryColumn($0) }.sorted()
+        Self.columns(of: f.group, headers: headers).filter { !ScreenerViewModel.isDeliveryColumn($0) && !ScreenerViewModel.priceT3Names.contains($0) }.sorted()
     }
 
     /// The columns a group's enabled conditions read: the exact column names of compare conditions, and for
