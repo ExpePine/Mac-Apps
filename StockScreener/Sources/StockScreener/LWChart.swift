@@ -321,6 +321,7 @@ struct LWChartData: Encodable {
             let pcs = Del2.changeSeries(s.close, n: sN), lcs = Del2.changeSeries(gl, n: sN)
             let vds = s.per.map { $0 > 0 ? 100 / $0 : 0 }
             let jms = Del2.jumpSeries(gl)
+            var capText = ""        // monthly C / CapM: refreshed at month ends (and every 5 days in between)
             let mv = s.metric(value: true)
             let vol = mv.indices.map { j in j < s.per.count && s.per[j] > 0 ? mv[j] * 100 / s.per[j] : mv[j] }
             let volSm = DeliverySignal.avg(vol, DeliveryColumns.hiSma, ema: DeliveryMetric.signalIsEMA)  // VOLSMA = percentrank of this
@@ -332,6 +333,9 @@ struct LWChartData: Encodable {
                     let jpd = e > 0 && e < s.qty.count && s.qty[e - 1] > 0 ? String(format: " · JPD %.3f", s.qty[e] / s.qty[e - 1]) : ""
                     put("JP", e, String(format: "JP %.3f", jms[e]) + jpd + cp)
                 }
+                if e == s.days.count - 1 || s.days[e].prefix(7) != s.days[min(e + 1, s.days.count - 1)].prefix(7) || e % 5 == 0,
+                   let m = Del2.capMonthly(s, upTo: e) { capText = String(format: "C %.1f Cr · CapM %.2f", m.c, m.capM) }
+                if !capText.isEmpty { put("CAPM", e, capText) }
                 if let j = DeliveryColumns.percentRank(jms, length: 300, at: e) { put("JMP", e, String(format: "JMP %.0f", j)) }
                 if e < vds.count, vds[e] > 0 {
                     put("VD", e, String(format: "VD %.2f", vds[e]))
@@ -830,7 +834,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
       var mk=tk||((last.dsmac&&last.dsmac.length)?last.dsmac[last.dsmac.length-1].time:null);
       if(last.hiChg&&mk&&last.hiChg[mk]) P.hichg=sp('hichg','#FFD54F',last.hiChg[mk]);
       if(last.lineGrow&&mk&&last.lineGrow[mk]) P.linegrow=sp('linegrow','#FFAB40',last.lineGrow[mk]);
-      var TK=['VAR','VD','VDP','VOLSMA','JMP','JP','HI_STEPS','HI_CLIMB','LINE_STEPS','LINE_CLIMB','PRESSURE','LINE_STEPS_PRANK','PRICE_LINE_PR','LINE_CLIMB_PRANK','PRICE_CHANGE_PRANK'].map(function(x){return 't:'+x;});
+      var TK=['VAR','VD','VDP','VOLSMA','JMP','JP','CAPM','HI_STEPS','HI_CLIMB','LINE_STEPS','LINE_CLIMB','PRESSURE','LINE_STEPS_PRANK','PRICE_LINE_PR','LINE_CLIMB_PRANK','PRICE_CHANGE_PRANK'].map(function(x){return 't:'+x;});
       if(last.trend&&mk) TK.forEach(function(k){ var t=last.trend[k]; if(t&&t[mk]) P[k]=sp(k,'#69F0AE',t[mk]); });
       if(last.mLegend&&mk&&last.mLegend[mk]){ var ml=last.mLegend[mk]; Object.keys(ml).forEach(function(k){ P[k]=sp(k,(k.indexOf('w:')===0?'#CE93D8':'#FFB74D'),ml[k]); }); }
       if(last.dayLegend) P.dayvals=sp('dayvals','#80CBC4',last.dayLegend);
@@ -1244,7 +1248,7 @@ struct ChartStyle: Codable, Equatable {
         ("w:Z_PRANK", "W_Z_PRANK", "#CE93D8"), ("w:DEAL_PRANK", "W_DEAL_PRANK", "#CE93D8"),
         ("hichg", "HI_CHG % + days since a step up above the HI_CHG_DAYS setting", "#FFD54F"),
         ("linegrow", "LINE_GROW: smooth line ÷ smooth line N days ago (N in the LINE_GROW column's ▼)", "#FFAB40"),
-        ("t:VAR", "VaR · ELM · margin % (NSE Clearing, last 60 days)", "#69F0AE"), ("t:VD", "VD = volume ÷ delivered qty", "#69F0AE"), ("t:VDP", "VDP = percentrank(VD, 300)", "#69F0AE"), ("t:VOLSMA", "VOLSMA = DELSMA on traded volume", "#69F0AE"), ("t:JMP", "JMP = percentrank(smooth QTY / smooth QTY[1], 300)", "#69F0AE"), ("t:JP", "JP = smooth QTY / smooth QTY[1] · JPD = raw delivered qty / [1] · CP = close / close[1]", "#69F0AE"),
+        ("t:VAR", "VaR · ELM · margin % (NSE Clearing, last 60 days)", "#69F0AE"), ("t:VD", "VD = volume ÷ delivered qty", "#69F0AE"), ("t:VDP", "VDP = percentrank(VD, 300)", "#69F0AE"), ("t:VOLSMA", "VOLSMA = DELSMA on traded volume", "#69F0AE"), ("t:JMP", "JMP = percentrank(smooth QTY / smooth QTY[1], 300)", "#69F0AE"), ("t:CAPM", "Monthly: C = highest(volume × close, 12) ₹ Cr · CapM = close when C last changed", "#69F0AE"), ("t:JP", "JP = smooth QTY / smooth QTY[1] · JPD = raw delivered qty / [1] · CP = close / close[1]", "#69F0AE"),
         ("t:HI_STEPS", "HI_STEPS (N in the column's ▼)", "#69F0AE"), ("t:HI_CLIMB", "HI_CLIMB %", "#69F0AE"),
         ("t:LINE_STEPS", "LINE_STEPS", "#69F0AE"), ("t:LINE_CLIMB", "LINE_CLIMB %", "#69F0AE"), ("t:PRESSURE", "PRESSURE", "#69F0AE"),
         ("t:LINE_STEPS_PRANK", "LINE_STEPS_PRANK", "#69F0AE"), ("t:PRICE_LINE_PR", "PRICE_LINE_PR", "#69F0AE"),

@@ -595,6 +595,8 @@ struct DeliveryColumns {
     var dPrank: Double? = nil    // DELIV_PRANK (percentrank of the orange line, Length)
     var delivPct: Double? = nil  // DELIV_PCT   (deliv %)
     var volSma: Double? = nil  // VOLSMA = DELSMA on traded volume: ta.percentrank(ta.sma(volume (×close when DELSMA uses value), 22 | 66), 300)
+    var capC: Double? = nil  // CAP_C = ta.highest(volume × close, 12) on monthly bars (₹ Cr)
+    var capM: Double? = nil  // CAPM = ta.valuewhen(CAP_C != CAP_C[1], close, 0): the month-close when that high last changed
     var jpd: Double? = nil  // JPD = delivered qty / delivered qty[1] — the raw NSE numbers, no SMA/EMA
     var cp: Double? = nil   // CP = close / close[1] (NSE close) — next to JP
     var jp: Double? = nil   // JP = smoothQTY / smoothQTY[1] — the orange line's one-day jump
@@ -700,6 +702,7 @@ struct DeliveryColumns {
         if e > 0, line[e - 1] > 0 { c.jp = line[e] / line[e - 1] }
         if e > 0, e < s.close.count, s.close[e - 1] > 0 { c.cp = s.close[e] / s.close[e - 1] }
         if e > 0, e < s.qty.count, s.qty[e - 1] > 0 { c.jpd = s.qty[e] / s.qty[e - 1] }
+        if let m = Del2.capMonthly(s, upTo: e) { c.capC = m.c; c.capM = m.capM }
         c.vdp = DeliveryColumns.percentRank(s.per.prefix(e + 1).map { $0 > 0 ? 100 / $0 : 0 }, length: 300)
         c.lineStepsPR = DeliveryColumns.percentRank(Del2.lineStepsSeries(line, n: sN), length: 300)
         c.priceChgPR = DeliveryColumns.percentRank(Del2.changeSeries(Array(s.close.prefix(e + 1)), n: sN), length: 300)
@@ -840,6 +843,8 @@ struct DeliveryColumns {
         case "JP": return jp
         case "CP": return cp
         case "JPD": return jpd
+        case "CAP_C": return capC
+        case "CAPM": return capM
         case "VOLSMA": return volSma
         case "DEAL_BUY": return dealBuy
         case "DEAL_SELL": return dealSell
@@ -867,7 +872,7 @@ struct DeliveryColumns {
     static let plainNames: Set<String> = ["DLVR", "Safety", "DQ_PRANK", "JUMP", "DELSMA", "STREAK", "HI/T3", "DAYS_DELSMA",
         "DELSMAC", "DEL2", "DEL2C", "HI_CHG", "HI_CHG_DAYS", "DELIV_LINE", "DELIV_HIGH", "DELIV_SMA22", "DELIV_SMA66",
         "DELIV_PRANK", "DELIV_PCT", "DEAL_BUY", "DEAL_SELL", "DEAL_NET", "DEALSIZE", "HI_RATIO", "LINE_GROW",
-        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK", "PRICE_LINE_PR", "LINE_CLIMB_PRANK", "PRICE_CHANGE_PRANK", "VD", "VDP", "VOLSMA", "JMP", "JP", "CP", "JPD"]
+        "LINE_GROW_5", "LINE_GROW_10", "LINE_GROW_20", "LINE_GROW_30", "LINE_GROW_44", "LINE_GROW_66", "LINE_GROW_100", "STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK", "HI_STEPS", "HI_CLIMB", "LINE_STEPS", "LINE_CLIMB", "PRESSURE", "LINE_STEPS_PRANK", "PRICE_LINE_PR", "LINE_CLIMB_PRANK", "PRICE_CHANGE_PRANK", "VD", "VDP", "VOLSMA", "JMP", "JP", "CP", "JPD", "CAP_C", "CAPM"]
 
     static func percentRank(_ x: [Double], length: Int, at i: Int? = nil) -> Double? {
         let i = i ?? x.count - 1
@@ -1284,6 +1289,32 @@ enum Del2 {
     /// LINE_GROW's N: compare the orange line (smooth QTY …) with its value this many trading days earlier.
     /// HI_STEPS / HI_CLIMB look-back (trading days).
     static var hiStepsN: Int { max(1, UserDefaults.standard.object(forKey: "hi.stepsN") as? Int ?? 22) }
+    /// Monthly bars over the last 900 trading days up to day e (the month in progress counts as a bar): volume = traded qty, close = last close.
+    /// C = ta.highest(volume × close, 12) in ₹ Cr; CapM = ta.valuewhen(C != C[1], close, 0).
+    static func capMonthly(_ s: DeliverySeries, upTo e: Int) -> (c: Double, capM: Double)? {
+        guard e >= 0, e < s.days.count, e < s.close.count else { return nil }
+        var vc: [Double] = [], cl: [Double] = []
+        var month = "", v = 0.0
+        for k in max(0, e - 899)...e {                       // the last 900 trading days
+            let m = String(s.days[k].prefix(7))
+            if m != month {
+                if !month.isEmpty { vc.append(v * cl[cl.count - 1] / 1e7) }
+                month = m; v = 0; cl.append(s.close[k])
+            }
+            let traded = k < s.per.count && s.per[k] > 0 && k < s.qty.count ? s.qty[k] * 100 / s.per[k] : 0
+            v += traded
+            cl[cl.count - 1] = s.close[k]
+        }
+        vc.append(v * (cl.last ?? 0) / 1e7)
+        guard vc.count >= 12 else { return nil }
+        var hi: [Double] = []
+        for i in 11..<vc.count { hi.append(vc[(i - 11)...i].max() ?? 0) }
+        var capM: Double?
+        for j in stride(from: hi.count - 1, through: 1, by: -1) where hi[j] != hi[j - 1] { capM = cl[j + 11]; break }
+        guard let cm = capM, let c = hi.last else { return nil }
+        return (c, cm)
+    }
+
     /// line / line[1] on every bar (0 where it can't be worked out) — what JMP ranks.
     static func jumpSeries(_ line: [Double]) -> [Double] {
         line.indices.map { k in k > 0 && line[k - 1] > 0 ? line[k] / line[k - 1] : 0 }
