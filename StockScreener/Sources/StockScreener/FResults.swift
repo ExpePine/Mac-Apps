@@ -35,7 +35,16 @@ import UniformTypeIdentifiers
     @Published var formulaKey = ""
     @Published var title = ""
     @Published var external: [String: [String]?]?          // a study's own days (Expe Pine) instead of Formula counts
-    func open(_ key: String, title: String, counts: [String: [String]?]? = nil) { formulaKey = key; self.title = title; external = counts }
+    /// A study's days when the popup belongs to EXPE PINE (its key starts "expe|"); Formula counts' come from its own counts.
+    func dayCounts(_ key: String) -> [String: [String]?]? {
+        guard key.hasPrefix("expe|"), let id = UUID(uuidString: String(key.dropFirst(5))),
+              let s = ExpeCenter.shared.studies.first(where: { $0.id == id }) else { return nil }
+        return s.byDay.mapValues { Optional($0) }
+    }
+    @Published var version = 0                              // bumps on every open, so the window rebuilds even for the same formula
+    func open(_ key: String, title: String, counts: [String: [String]?]? = nil) {
+        formulaKey = key; self.title = title; external = counts; version += 1
+    }
 }
 
 /// Every day's stocks for one formula in one sortable table — returns after 5 / 15 / 30 days, till date, best,
@@ -50,6 +59,8 @@ struct FResultsView: View {
     @State private var order = [KeyPathComparator(\R.day, order: .reverse)]
     @State private var search = ""
     @State private var only = "All"
+    @State private var building = false
+    @State private var buildTotal = 0
 
     struct R: Identifiable {
         let day: String, symbol: String
@@ -95,8 +106,8 @@ struct FResultsView: View {
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(12)
-        .onAppear(perform: build)
-        .onChange(of: fr.formulaKey) { _ in build() }
+        .task(id: fr.version) { await build() }
+        .overlay { if building { ProgressView("Working out \(buildTotal) signals…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)) } }
     }
 
     private var filtered: [R] {
@@ -132,13 +143,20 @@ struct FResultsView: View {
             .foregroundStyle(v.isNaN ? Color.secondary : (v > 0 ? Color.green : (v < 0 ? Color.red : Color.secondary)))
     }
 
-    private func build() {
+    /// Worked out in small steps so the window opens straight away, even for thousands of signals.
+    private func build() async {
         let byDay = fr.external ?? c.counts[fr.formulaKey] ?? [:]
         let last = fr.external == nil ? c.days.last : DeliveryCenter.shared.book.days.last
+        buildTotal = byDay.values.reduce(0) { $0 + ($1?.count ?? 0) }
+        building = true
+        defer { building = false }
         var out: [R] = []
+        var n = 0
         for (day, v) in byDay {
             guard let syms = v else { continue }
             for s in syms {
+                n += 1
+                if n % 150 == 0 { await Task.yield(); if Task.isCancelled { return } }
                 let x = DayStocksView.compute(vm, s, day: day, isToday: day == last)
                 func d(_ o: Double?) -> Double { o ?? .nan }
                 out.append(R(day: day, symbol: s, close: d(x.price), r5: d(x.r5), r15: d(x.r15), r30: d(x.r30),

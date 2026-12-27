@@ -1021,7 +1021,11 @@ struct DayStocksView: View {
                     Text(formula).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                Button { FResults.shared.open(formulaKey, title: formula); openWindow(id: "fresults") } label: {
+                Button {                    // close this popup first, or the new window opens hidden behind it
+                    FResults.shared.open(formulaKey, title: formula, counts: FResults.shared.dayCounts(formulaKey))
+                    close()
+                    DispatchQueue.main.async { openWindow(id: "fresults") }
+                } label: {
                     Label("All days in a table", systemImage: "tablecells")
                 }
                 .help("Every day's stocks for this formula with 5d / 15d / 30d / till date / best / worst and your notes — sort, then export for Excel")
