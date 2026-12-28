@@ -11,6 +11,8 @@ struct GainersView: View {
     @State private var sortColumn: Int?
     @State private var sortDescending = true
     @State private var selection: [SheetRow] = []
+    @State private var rewindSymbol: String?
+    struct RewindID: Identifiable { let symbol: String; var id: String { symbol } }
     /// Your column order and hidden columns for this table (names; "\u{1F}"-separated).
     @AppStorage("gainers.colOrder") private var colOrderRaw = ""
     @AppStorage("gainers.colHidden") private var colHiddenRaw = ""
@@ -76,6 +78,9 @@ struct GainersView: View {
             }
         }
         .navigationTitle("Daily Gainers")
+        .sheet(item: Binding(get: { rewindSymbol.map { RewindID(symbol: $0) } }, set: { rewindSymbol = $0?.symbol })) { r in
+            RewindView(symbol: r.symbol).environmentObject(vm)
+        }
         // Quick takes its pictures in pages hidden under this window's content (they must be in a visible window to draw)
         .background(Color(nsColor: .windowBackgroundColor))
         .background(QuickCaptureHost().allowsHitTesting(false))
@@ -427,6 +432,7 @@ struct GainersView: View {
                            onSClick: { row in vm.shotSymbol = vm.rowKey(row); openWindow(id: "shots") },
                            pColor: { row in vm.pickColor(vm.rowKey(row), day: day) },
                            onPClick: { row in if let g = byID[row.id] { vm.cyclePick(g, day: day) } },
+                           onRClick: { row in rewindSymbol = vm.rowKey(row) },
                            onSelectRows: { selection = $0 },
                            rowMenu: { row in vm.rowMenu(row, selection: selection, openWindow: openWindow, queue: rows) },
                            onColumnOrder: { order in

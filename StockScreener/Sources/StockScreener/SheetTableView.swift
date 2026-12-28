@@ -53,6 +53,7 @@ struct SheetTableView: NSViewRepresentable {
     /// When set, a "P" (my pick) column: its colour per row, and what a click does.
     var pColor: ((SheetRow) -> NSColor)? = nil
     var onPClick: ((SheetRow) -> Void)? = nil
+    var onRClick: ((SheetRow) -> Void)? = nil       // ↺ rewind: this stock's past days
     /// Find (⌘F): cells containing this text are outlined; `findCurrent` (row index, column) is focused.
     var findQuery = ""
     var findCurrent: FindMatch? = nil
@@ -128,7 +129,7 @@ struct SheetTableView: NSViewRepresentable {
         let scrolling = Array(visible.dropFirst(frozenCount))
 
         // Rebuild columns only when the column set changes.
-        let signature = "E\(eColor != nil)S\(sColor != nil)P\(pColor != nil)C\(onHoverChart != nil)|\(frozen)|\(scrolling)|" + visible.map { headers[$0] }.joined(separator: "|")
+        let signature = "R\(onRClick != nil)E\(eColor != nil)S\(sColor != nil)P\(pColor != nil)C\(onHoverChart != nil)|\(frozen)|\(scrolling)|" + visible.map { headers[$0] }.joined(separator: "|")
             + "#" + originalHeaders.joined(separator: "|")
         if signature != c.columnSignature, c.expectedOrder == visible {
             c.columnSignature = signature        // the user just dragged a column: the tables already look like this
@@ -143,6 +144,11 @@ struct SheetTableView: NSViewRepresentable {
             if pColor != nil {
                 c.addBadgeColumn(Coordinator.pID, title: "P",
                                  tip: "P — My pick. Grey: not my pick · Green: my pick · Orange: OK selection. Click to change.",
+                                 to: frozen.isEmpty ? right : left)
+            }
+            if onRClick != nil {
+                c.addBadgeColumn(Coordinator.rID, title: "↺",
+                                 tip: "↺ Rewind — this stock's values on the past days (7 / 22 / 66 …)",
                                  to: frozen.isEmpty ? right : left)
             }
             if sColor != nil {
@@ -374,6 +380,7 @@ struct SheetTableView: NSViewRepresentable {
         static let eID = NSUserInterfaceItemIdentifier("E")
         static let sID = NSUserInterfaceItemIdentifier("S")
         static let pID = NSUserInterfaceItemIdentifier("P")
+        static let rID = NSUserInterfaceItemIdentifier("R")
         static let cID = NSUserInterfaceItemIdentifier("C")
         private let cCellID = NSUserInterfaceItemIdentifier("CCell")
 
@@ -391,6 +398,7 @@ struct SheetTableView: NSViewRepresentable {
         }
         private let pCellID = NSUserInterfaceItemIdentifier("PCell")
         private let sCellID = NSUserInterfaceItemIdentifier("SCell")
+        private let rCellID = NSUserInterfaceItemIdentifier("RCell")
 
         func addBadgeColumn(_ id: NSUserInterfaceItemIdentifier, title: String, tip: String, to table: NSTableView) {
             let column = NSTableColumn(identifier: id)
@@ -435,6 +443,11 @@ struct SheetTableView: NSViewRepresentable {
             if let parent, row >= 0, row < parent.rows.count, col >= 0, col < sender.tableColumns.count,
                sender.tableColumns[col].identifier == Self.sID {
                 parent.onSClick?(parent.rows[row])
+                return
+            }
+            if let parent, row >= 0, row < parent.rows.count, col >= 0, col < sender.tableColumns.count,
+               sender.tableColumns[col].identifier == Self.rID {
+                parent.onRClick?(parent.rows[row])
                 return
             }
             if let parent, row >= 0, row < parent.rows.count, col >= 0, col < sender.tableColumns.count,
@@ -484,6 +497,15 @@ struct SheetTableView: NSViewRepresentable {
                 let data = parent.rows[row]
                 let fire = parent.onHoverChart
                 cell.onFire = { chart in fire?(data, chart) }
+                return cell
+            }
+            if let tableColumn, tableColumn.identifier == Self.rID, row < (parent?.rows.count ?? 0) {
+                let cell = (tableView.makeView(withIdentifier: rCellID, owner: nil) as? ECellView) ?? {
+                    let v = ECellView(letter: "↺", tip: "Click: this stock's past days")
+                    v.identifier = rCellID
+                    return v
+                }()
+                cell.configure(color: .systemTeal)
                 return cell
             }
             if let tableColumn, tableColumn.identifier == Self.sID, let parent, row < parent.rows.count {
