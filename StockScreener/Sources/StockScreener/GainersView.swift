@@ -351,6 +351,17 @@ struct GainersView: View {
 
     // MARK: Table
 
+    private var replayVersion: Int {
+        guard let r = replay else { return 0 }
+        return r.idx &* 7919 &+ r.frames.count &+ (r.loading ? 1 : 0) &+ r.token &* 31
+    }
+
+    private func toggleReplay(_ row: SheetRow) {
+        let sym: String = vm.rowKey(row)
+        if replay?.symbol == sym { replay = nil; return }
+        replay = ReplayState(symbol: sym, token: (replay?.token ?? 0) + 1)
+    }
+
     private func gainerRow(_ g: GainerRow, day: String, sc: Int?, periodCol: String?) -> SheetRow {
         if let rp = replay, let f = rp.frame, rp.symbol.uppercased() == g.symbol.uppercased(), f.row.cells.count == g.row.cells.count {
             // ↺ replaying: this stock's row as it was on f.day
@@ -432,7 +443,7 @@ struct GainersView: View {
         return VStack(spacing: 0) {
             ReplayBar(state: $replay)
             SheetTableView(headers: derived.headers, originalHeaders: derived.originalHeaders, columns: cols, rows: rows,
-                           version: version &+ rows.count &+ (replay.map { $0.idx &* 7919 &+ $0.frames.count &+ ($0.loading ? 1 : 0) } ?? 0) &+ (sortColumn ?? -1) &* 31 &+ (sortDescending ? 1 : 0),
+                           version: version &+ rows.count &+ replayVersion &+ (sortColumn ?? -1) &* 31 &+ (sortDescending ? 1 : 0),
                            emphasizedColumn: dayCol, sortColumn: sortColumn, sortDescending: sortDescending,
                            painter: painter, frozenColumns: 1,
                            onHeaderClick: { i in
@@ -455,10 +466,7 @@ struct GainersView: View {
                            onSClick: { row in vm.shotSymbol = vm.rowKey(row); openWindow(id: "shots") },
                            pColor: { row in vm.pickColor(vm.rowKey(row), day: day) },
                            onPClick: { row in if let g = byID[row.id] { vm.cyclePick(g, day: day) } },
-                           onRClick: { row in
-                               let sym = vm.rowKey(row)
-                               replay = replay?.symbol == sym ? nil : ReplayState(symbol: sym, token: (replay?.token ?? 0) + 1)
-                           },
+                           onRClick: { row in toggleReplay(row) },
                            onSelectRows: { selection = $0 },
                            rowMenu: { row in vm.rowMenu(row, selection: selection, openWindow: openWindow, queue: rows) },
                            onColumnOrder: { order in
