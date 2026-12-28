@@ -76,7 +76,7 @@ struct FFormula: Identifiable, Hashable {
         let keys = ["deliv.metric", DeliveryChartBasis.key, "deliv.length", "deliv.full", "deliv.onlyRises",
                     "deliv.addDeals", "hichg.min", "del2.len", "deliv.jumpMode", "line.growN", "hi.stepsN", "pressure.band",
                     "t3fast", "t3slow", "t3fastM", "t3slowM"]
-        return "v4|" + keys.map { "\(u.object(forKey: $0) ?? "-")" }.joined(separator: "|")
+        return "v5|" + keys.map { "\(u.object(forKey: $0) ?? "-")" }.joined(separator: "|")
     }
 
     private func checkSignature() {
@@ -362,7 +362,7 @@ struct FFormula: Identifiable, Hashable {
     /// The columns a group's enabled conditions read: the exact column names of compare conditions, and for
     /// formula conditions every header that appears as a whole name (so DELSMA inside M_DELSMA isn't counted twice
     /// and a short sheet header like "SMA" inside "DELSMA" isn't mistaken for a sheet column).
-    static func columns(of g: FilterGroup, headers: [String]) -> Set<String> {
+    nonisolated static func columns(of g: FilterGroup, headers: [String]) -> Set<String> {
         guard g.isEnabled else { return [] }
         var out = Set<String>()
         for c in g.conditions where c.isEnabled {
@@ -377,7 +377,7 @@ struct FFormula: Identifiable, Hashable {
         return out
     }
 
-    private static func containsWhole(_ name: String, in text: String) -> Bool {
+    nonisolated private static func containsWhole(_ name: String, in text: String) -> Bool {
         func word(_ ch: Character?) -> Bool { guard let ch else { return false }; return ch.isLetter || ch.isNumber || ch == "_" }
         var from = text.startIndex
         while let r = text.range(of: name, range: from..<text.endIndex) {
@@ -475,7 +475,8 @@ struct FFormula: Identifiable, Hashable {
     /// Symbols meeting the formula in `t`; nil when a column it uses has no values that day.
     /// Why evaluate gave nothing on a day: the columns it reads that are empty for every stock, or a compile problem.
     nonisolated static func whyNil(_ f: FFormula, table t: SheetTable) -> String {
-        let used = t.headers.indices.filter { i in f.key.contains(t.headers[i]) && t.headers[i].count > 1 }
+        let names = columns(of: f.group, headers: t.headers)
+        let used = t.headers.indices.filter { names.contains(t.headers[$0]) }
         let empty = used.filter { i in !t.rows.contains(where: { $0.number(i) != nil || !$0.text(i).isEmpty }) }.map { t.headers[$0] }
         if !empty.isEmpty { return "Empty for every stock that day: " + empty.joined(separator: ", ") }
         var issues: [String] = []
@@ -484,7 +485,8 @@ struct FFormula: Identifiable, Hashable {
     }
 
     nonisolated static func evaluate(_ f: FFormula, table t: SheetTable, label: Int) -> [String]? {
-        let used = t.headers.indices.filter { i in f.key.contains(t.headers[i]) && t.headers[i].count > 1 }
+        let names = columns(of: f.group, headers: t.headers)
+        let used = t.headers.indices.filter { names.contains(t.headers[$0]) }
         for i in used where !t.rows.contains(where: { $0.number(i) != nil || !$0.text(i).isEmpty }) { return nil }
         var issues: [String] = []
         guard let p = FilterCompiler.compile(f.group, table: t, issues: &issues) else { return nil }
