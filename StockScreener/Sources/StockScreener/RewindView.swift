@@ -172,10 +172,10 @@ struct DayPager: View {
                 .fixedSize()
         }
         .controlSize(.small).padding(.horizontal, 8).padding(.vertical, 4)
-        .task(id: "\(playing)|\(i)") {
+        .task(id: "\(playing)|\(i)|\(loading)") {
             guard playing else { return }
             guard i < days.count - 1 else { playing = false; return }
-            while loading && !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }   // let the page fill first
+            guard !loading else { return }                         // let the page fill first (restarts when it has)
             try? await Task.sleep(nanoseconds: UInt64(secs * 1e9))
             if !Task.isCancelled, playing { go(i + 1, days) }
         }
