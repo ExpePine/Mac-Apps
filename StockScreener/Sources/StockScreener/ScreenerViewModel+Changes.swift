@@ -148,7 +148,7 @@ extension ScreenerViewModel {
         let pc = PineCenter.shared
         if pc.vm == nil { pc.vm = self }
         if names.isEmpty {
-            if !pc.autoStarted, !DeliveryCenter.shared.storedDays.isEmpty, pc.scripts.contains(where: { s in s.enabled && s.outputs.values.contains { $0.filter } }) {
+            if !pc.autoStarted, !MenuLayout.hidden.contains("pine"), !DeliveryCenter.shared.storedDays.isEmpty, pc.scripts.contains(where: { s in s.enabled && s.outputs.values.contains { $0.filter } }) {
                 pc.autoStarted = true
                 DispatchQueue.main.async { pc.computeColumns() }
             }

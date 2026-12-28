@@ -79,20 +79,33 @@ enum AppWindows {
 /// One toolbar menu that opens any window, grouped by category — replaces the long rows of window buttons.
 struct OpenMenu: View {
     @Environment(\.openWindow) private var openWindow
+    @AppStorage(MenuLayout.layoutKey) private var layoutRaw = ""            // redraw when you organise
+    @AppStorage(MenuLayout.hiddenKey) private var hiddenRaw = ""
     var title = "Open"
 
     var body: some View {
+        let groups = MenuLayout.groups
+        let unused = groups.flatMap(\.windows).filter { MenuLayout.unused($0.id) }
         Menu {
-            ForEach(AppWindows.groups) { g in
+            ForEach(groups) { g in
                 Section(g.name) {
                     ForEach(g.windows) { w in
-                        Button { openWindow(id: w.id) } label: {
-                            Label(w.shortcut.isEmpty ? w.title : "\(w.title)   \(w.shortcut)", systemImage: w.icon)
+                        Button { MenuLayout.markUsed(w.id); openWindow(id: w.id) } label: {
+                            Label((w.shortcut.isEmpty ? w.title : "\(w.title)   \(w.shortcut)") + (MenuLayout.unused(w.id) ? "   ✕" : ""), systemImage: w.icon)
                         }
                     }
                 }
             }
+            if !unused.isEmpty {
+                Divider()
+                Menu("✕ Not opened for 30+ days (\(unused.count))") {
+                    ForEach(unused) { w in
+                        Button("✕ Remove \(w.title)  ·  \(Int(MenuLayout.idleDays(w.id))) days") { MenuLayout.remove(w.id) }
+                    }
+                }
+            }
             Divider()
+            Button { openWindow(id: "menuorg") } label: { Label("Organise menu…", systemImage: "list.bullet.indent") }
             Button { openWindow(id: "hub") } label: { Label("Settings…   ⌥⌘,", systemImage: "gearshape") }
         } label: {
             Label(title, systemImage: "square.grid.2x2")
@@ -224,7 +237,7 @@ struct SettingsHubView: View {
                 }
 
                 group("All windows", "square.grid.2x2", $windows) {
-                    ForEach(AppWindows.groups) { g in
+                    ForEach(MenuLayout.groups) { g in
                         VStack(alignment: .leading, spacing: 4) {
                             Label(g.name, systemImage: g.icon).font(.callout.bold())
                             FlowLayout(spacing: 6, lineSpacing: 6) {

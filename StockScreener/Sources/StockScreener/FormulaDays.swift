@@ -56,6 +56,7 @@ struct FFormula: Identifiable, Hashable {
     static let shared = FormulaDaysCenter()
     /// formula key → day → matching symbols (nil = the day can't be judged: a column it uses wasn't stored)
     @Published private(set) var counts: [String: [String: [String]?]] = [:]
+    var why: [String: String] = [:]          // "day|formula key" → why that day is blank
     @Published private(set) var days: [String] = []          // oldest → newest; the last one is today's live data
     @Published private(set) var running = false
     @Published private(set) var progress = 0.0
@@ -200,7 +201,7 @@ struct FFormula: Identifiable, Hashable {
         var skipsAlso = false
         for p in fs where delOnly.contains(p.eff.key) {
             guard let a = also, a.activeCount > 0, !Self.deliveryOnly(p.eff, headers: headers) else { nseForm[p.eff.key] = p.eff; continue }
-            let keep = a.groups.filter { $0.activeCount > 0 && Self.columns(of: $0, headers: headers).allSatisfy { ScreenerViewModel.isDeliveryColumn($0) } }
+            let keep = a.groups.filter { $0.activeCount > 0 && Self.columns(of: $0, headers: headers).allSatisfy { ScreenerViewModel.isDeliveryColumn($0) || ScreenerViewModel.priceT3Names.contains($0) } }
             var e = FFormula(name: p.orig.name, source: p.orig.source, group: FilterGroup(mode: .all, groups: [p.orig.group] + keep),
                              quick: p.orig.quick, fresh: p.orig.fresh)
             e.num = p.orig.num
@@ -255,7 +256,11 @@ struct FFormula: Identifiable, Hashable {
                 let hasSheet = isLive || storedSet.contains(d)
                 let todo = fs.filter { p in
                     if !isLive, crossPlan[p.eff.key] == nil, !lagKeys.contains(p.eff.key), let c = cache[d + "|" + p.eff.key] { result[p.orig.key, default: [:]][d] = .some(c); return false }
-                    if !hasSheet && !delOnly.contains(p.eff.key) { result[p.orig.key, default: [:]][d] = .some(nil); return false }   // needs a stored sheet
+                    if !hasSheet && !delOnly.contains(p.eff.key) {                                 // needs a stored sheet
+                        result[p.orig.key, default: [:]][d] = .some(nil)
+                        why[d + "|" + p.orig.key] = "No saved sheet on \(d), and this formula reads sheet columns: " + (usedCols[p.eff.key] ?? []).filter { !ScreenerViewModel.isDeliveryColumn($0) && !ScreenerViewModel.priceT3Names.contains($0) }.sorted().joined(separator: ", ")
+                        return false
+                    }
                     return true
                 }
                 if !todo.isEmpty {
@@ -296,6 +301,7 @@ struct FFormula: Identifiable, Hashable {
                             continue
                         }
                         let r = Self.evaluate(hasSheet ? p.eff : (nseForm[p.eff.key] ?? p.eff), table: t, label: label)
+                        if r == nil { why[d + "|" + p.orig.key] = Self.whyNil(hasSheet ? p.eff : (nseForm[p.eff.key] ?? p.eff), table: t) }
                         if !isLive {
                             if cache.count > 150_000 { cache.removeAll() }    // bounded: re-evaluated on demand
                             cache[d + "|" + p.eff.key] = .some(r)
@@ -467,6 +473,16 @@ struct FFormula: Identifiable, Hashable {
     }
 
     /// Symbols meeting the formula in `t`; nil when a column it uses has no values that day.
+    /// Why evaluate gave nothing on a day: the columns it reads that are empty for every stock, or a compile problem.
+    nonisolated static func whyNil(_ f: FFormula, table t: SheetTable) -> String {
+        let used = t.headers.indices.filter { i in f.key.contains(t.headers[i]) && t.headers[i].count > 1 }
+        let empty = used.filter { i in !t.rows.contains(where: { $0.number(i) != nil || !$0.text(i).isEmpty }) }.map { t.headers[$0] }
+        if !empty.isEmpty { return "Empty for every stock that day: " + empty.joined(separator: ", ") }
+        var issues: [String] = []
+        _ = FilterCompiler.compile(f.group, table: t, issues: &issues)
+        return issues.isEmpty ? "Could not be worked out that day" : issues.joined(separator: "; ")
+    }
+
     nonisolated static func evaluate(_ f: FFormula, table t: SheetTable, label: Int) -> [String]? {
         let used = t.headers.indices.filter { i in f.key.contains(t.headers[i]) && t.headers[i].count > 1 }
         for i in used where !t.rows.contains(where: { $0.number(i) != nil || !$0.text(i).isEmpty }) { return nil }
@@ -885,6 +901,7 @@ struct FormulaDaysView: View {
                                         .background(Color.green.opacity(syms.isEmpty ? 0 : 0.08 + 0.42 * Double(syms.count) / Double(maxV)))
                                 } else if v != nil {
                                     Text("—").font(.caption).foregroundStyle(.tertiary).frame(width: 46, height: 26)
+                                        .help(c.why[d + "|" + f.key] ?? "Not counted that day (counted before this version: press Recount to see why)")
                                 } else {
                                     Text("").frame(width: 46, height: 26)
                                 }

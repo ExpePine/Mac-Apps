@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct StockScreenerApp: App {
     @StateObject private var vm = ScreenerViewModel()
+    init() { Task { @MainActor in MenuLayout.startTracking() } }
 
     var body: some Scene {
         WindowGroup("Data Import", id: "data") {
@@ -233,6 +234,9 @@ struct StockScreenerApp: App {
         }
         .keyboardShortcut("f", modifiers: [.command, .option])
 
+        Window("Organise menu", id: "menuorg") {
+            MenuOrganizerView()
+        }
         Window("Settings", id: "hub") {
             SettingsHubView()
                 .environmentObject(vm)
@@ -299,17 +303,20 @@ struct StockScreenerApp: App {
 /// "Tools" menu: every window, with its shortcut.
 struct ToolsCommands: Commands {
     @Environment(\.openWindow) private var openWindow
+    @AppStorage(MenuLayout.layoutKey) private var layoutRaw = ""            // rebuild when you organise
+    @AppStorage(MenuLayout.hiddenKey) private var hiddenRaw = ""
 
     var body: some Commands {
         CommandMenu("Tools") {
             Button("Settings…") { openWindow(id: "hub") }
             Button("Data Storage — what the app stores and how big it is") { openWindow(id: "storage") }
             Button("Update 5-minute data now (Yahoo, for MOR / DAY)") { Intraday5mCenter.shared.update(Intraday5mCenter.allSheetSymbols, force: true) }
-            ForEach(AppWindows.groups) { g in
+            Button("Organise menu… (order, groups, templates, remove)") { openWindow(id: "menuorg") }
+            ForEach(MenuLayout.groups) { g in
                 Divider()
                 Section(g.name) {
                     ForEach(g.windows) { w in
-                        Button(w.note.isEmpty ? w.title : "\(w.title) — \(w.note)") { openWindow(id: w.id) }
+                        Button((MenuLayout.unused(w.id) ? "✕ " : "") + (w.note.isEmpty ? w.title : "\(w.title) — \(w.note)")) { MenuLayout.markUsed(w.id); openWindow(id: w.id) }
                     }
                 }
             }
