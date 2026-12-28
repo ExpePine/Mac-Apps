@@ -80,6 +80,16 @@ struct ReplayBar: View {
                         Image(systemName: s.playing ? "pause.fill" : "play.fill")
                     }
                     Button { step(1) } label: { Image(systemName: "forward.frame") }.disabled(s.idx == s.frames.count - 1)
+                    if s.frames.count > 1 {
+                        // drag to scrub through the days (pauses the replay)
+                        Text(s.frames.first!.day.suffix(5)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        Slider(value: Binding(get: { Double(state?.idx ?? 0) },
+                                              set: { v in state?.playing = false; state?.idx = Int(v.rounded()) }),
+                               in: 0...Double(s.frames.count - 1), step: 1)
+                            .controlSize(.mini).tint(.teal).frame(minWidth: 160, maxWidth: 520)
+                            .help("Drag through the days")
+                        Text("today").font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
                 Picker("", selection: $n) { ForEach([7, 15, 22, 44, 66], id: \.self) { Text("\($0) days").tag($0) } }.fixedSize()
                 Picker("", selection: $secs) { ForEach([0.3, 0.6, 1.0, 2.0, 3.0], id: \.self) { Text("\($0, specifier: "%g") s/day").tag($0) } }.fixedSize()
