@@ -12,6 +12,7 @@ struct GainersView: View {
     @State private var sortDescending = true
     @State private var selection: [SheetRow] = []
     @State private var replay: ReplayState?
+    @State private var pageOlder = true          // slide direction of the day pages
     @AppStorage("rewind.days") private var replayDays = 7
     @AppStorage("rewind.secs") private var replaySecs = 1.0
     /// Your column order and hidden columns for this table (names; "\u{1F}"-separated).
@@ -64,6 +65,8 @@ struct GainersView: View {
             Divider()
             controls(day: day, gainers: gainers)
             Divider()
+            DayPager(older: $pageOlder)
+            Divider()
             summary(day: day, gainers: gainers)
             Divider()
             if gainers.isEmpty {
@@ -76,8 +79,12 @@ struct GainersView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 table(day: day, gainers: gainers)
+                    .id(day)                                   // a new page per day, slid in
+                    .transition(.asymmetric(insertion: .move(edge: pageOlder ? .leading : .trailing).combined(with: .opacity),
+                                            removal: .opacity))
             }
         }
+        .clipped()
         .navigationTitle("Daily Gainers")
         .task(id: replay.map { "\($0.symbol)|\($0.token)|\(replayDays)" }) {       // load the frames
             guard let s = replay else { return }

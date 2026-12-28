@@ -105,3 +105,57 @@ struct ReplayBar: View {
         s.playing = false; s.idx = max(0, min(s.frames.count - 1, s.idx + d)); state = s
     }
 }
+
+/// Day pages for the gainers lists: ◀ older / newer ▶, a drag bar over the trading days, and play
+/// (pages back a day at a time: yesterday, the day before …). Each page slides in.
+struct DayPager: View {
+    @EnvironmentObject var vm: ScreenerViewModel
+    @Binding var older: Bool
+    @AppStorage("pages.secs") private var secs = 1.5
+    @State private var playing = false
+
+    var body: some View {
+        let days = vm.gainerDays                       // newest first
+        let i = vm.gainersDay.flatMap { days.firstIndex(of: $0) } ?? 0
+        HStack(spacing: 8) {
+            Button { go(i + 1, days) } label: { Image(systemName: "chevron.left") }.disabled(i >= days.count - 1)
+                .help("Older day")
+            Button { playing.toggle() } label: { Image(systemName: playing ? "pause.fill" : "play.fill") }
+                .help("Play the pages back in time, one day at a time")
+            Button { go(i - 1, days) } label: { Image(systemName: "chevron.right") }.disabled(i == 0)
+                .help("Newer day")
+            Text(label(i, days)).font(.callout.monospacedDigit()).frame(width: 190, alignment: .leading)
+            if days.count > 1 {
+                Text(days.last!.suffix(5)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Slider(value: Binding(get: { Double(days.count - 1 - i) },
+                                      set: { v in playing = false; go(days.count - 1 - Int(v.rounded()), days) }),
+                       in: 0...Double(days.count - 1), step: 1)
+                    .controlSize(.mini).tint(.accentColor).frame(minWidth: 200)
+                    .help("Drag through the days")
+                Text("latest").font(.caption2).foregroundStyle(.secondary)
+            }
+            Picker("", selection: $secs) { ForEach([0.5, 1.0, 1.5, 2.0, 3.0], id: \.self) { Text("\($0, specifier: "%g") s/page").tag($0) } }
+                .fixedSize()
+        }
+        .controlSize(.small).padding(.horizontal, 8).padding(.vertical, 4)
+        .task(id: "\(playing)|\(i)") {
+            guard playing else { return }
+            guard i < days.count - 1 else { playing = false; return }
+            try? await Task.sleep(nanoseconds: UInt64(secs * 1e9))
+            if !Task.isCancelled, playing { go(i + 1, days) }
+        }
+    }
+
+    private func go(_ k: Int, _ days: [String]) {
+        guard days.indices.contains(k) else { return }
+        let cur = vm.gainersDay.flatMap { days.firstIndex(of: $0) } ?? 0
+        older = k > cur
+        withAnimation(.easeInOut(duration: 0.35)) { vm.gainersDay = k == 0 ? nil : days[k] }
+    }
+
+    private func label(_ i: Int, _ days: [String]) -> String {
+        guard days.indices.contains(i) else { return "—" }
+        let ago = i == 0 ? "latest" : i == 1 ? "previous trading day" : "\(i) trading days back"
+        return "\(days[i])  ·  \(ago)"
+    }
+}
