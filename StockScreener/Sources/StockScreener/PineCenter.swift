@@ -137,22 +137,55 @@ final class PineColumns: @unchecked Sendable {
     }
 
     /// App columns for every stock on the last `bars` days (one pass over all stocks per day) — for Filter columns.
+    private var appCache: (key: String, days: [String: [String: [Double]]]) = ("", [:])
+    struct AppCacheDisk: Codable { let key: String; let days: [String: [String: [Double]]] }
+    nonisolated static var appCacheURL: URL { HistoryStore.folder.deletingLastPathComponent().appendingPathComponent("pine-app-columns.json") }
+    nonisolated static func loadAppCache() -> AppCacheDisk? {
+        guard let d = try? Data(contentsOf: appCacheURL) else { return nil }
+        let dec = JSONDecoder(); dec.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return try? dec.decode(AppCacheDisk.self, from: d)
+    }
+    nonisolated static func saveAppCache(_ c: AppCacheDisk) {
+        let enc = JSONEncoder(); enc.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        try? FileManager.default.createDirectory(at: appCacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let d = try? enc.encode(c) { try? d.write(to: appCacheURL, options: .atomic) }
+    }
     private func appSeriesAll(_ cols: [String], days: [String], bars: Int) async -> [String: [String: [Double]]] {
         guard !cols.isEmpty else { return [:] }
         let b = DeliveryCenter.shared.book
         var out: [String: [String: [Double]]] = [:]          // stock → column → values by day
         let from = max(0, days.count - bars)
+        // a day's values depend only on the NSE days up to it (from the window's first day), so they are kept —
+        // in memory and on disk — and re-runs or the next launch skip them
+        let key = (b.days.first ?? "") + "|" + cols.joined(separator: ",")
+        if appCache.key != key {
+            let disk = await Task.detached(priority: .utility) { Self.loadAppCache() }.value
+            appCache = disk?.key == key ? (key, disk!.days) : (key, [:])
+        }
+        var added = false
         for k in from..<days.count {
             if Task.isCancelled { break }
             let d = days[k]
-            let all = await Task.detached(priority: .utility) { DeliveryColumns.all(b, asOf: d, extras: true, who: "Pine", background: true) }.value
-            for (sym, c) in all {
-                for n in cols {
+            var perSym = appCache.days[d]
+            if perSym == nil {
+                let all = await Task.detached(priority: .utility) { DeliveryColumns.all(b, asOf: d, extras: true, who: "Pine", background: true) }.value
+                var m: [String: [Double]] = [:]
+                for (sym, c) in all { m[sym] = cols.map { c.value($0) ?? .nan } }
+                perSym = m
+                if appCache.key == key, k < days.count - 1 { appCache.days[d] = m; added = true }   // not the latest day: it can still change
+            }
+            for (sym, vs) in perSym! {
+                for (j, n) in cols.enumerated() where !vs[j].isNaN {
                     if out[sym]?[n] == nil { out[sym, default: [:]][n] = [Double](repeating: .nan, count: days.count) }
-                    if let v = c.value(n) { out[sym]![n]![k] = v }
+                    out[sym]![n]![k] = vs[j]
                 }
             }
             columnsStatus = "App columns for scripts: day \(k - from + 1)/\(days.count - from)"
+        }
+        if added {
+            let keep = Set(days.suffix(bars)); appCache.days = appCache.days.filter { keep.contains($0.key) }
+            let snap = AppCacheDisk(key: key, days: appCache.days)
+            Task.detached(priority: .utility) { Self.saveAppCache(snap) }
         }
         return out
     }
