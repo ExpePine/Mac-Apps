@@ -49,6 +49,38 @@ struct Rewind {
     }
 }
 
+extension Rewind {
+    /// Rows of `symbols` as they were on `day`: the sheet saved that day (or blank sheet cells if none was saved),
+    /// with your delivery / T3 Filter columns worked out as of that day. Keyed by symbol.
+    @MainActor static func dayRows(_ vm: ScreenerViewModel, day d: String, symbols: Set<String>) async -> [String: SheetRow] {
+        guard let label = vm.labelIndex, !symbols.isEmpty else { return [:] }
+        let current = vm.table
+        func pick(_ t: SheetTable) -> SheetTable {
+            SheetTable(headers: t.headers, rows: t.rows.filter { symbols.contains($0.text(label).trimmingCharacters(in: .whitespaces).uppercased()) },
+                       originalHeaders: t.originalHeaders)
+        }
+        var t: SheetTable
+        if HistoryStore.days().contains(d),
+           let h = await Task.detached(priority: .userInitiated, operation: { HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) } }).value {
+            t = pick(h)
+        } else {
+            let c = pick(current)
+            t = SheetTable(headers: c.headers, rows: c.rows.map { r in
+                SheetRow(id: r.id, cells: r.cells.enumerated().map { $0.offset == label ? $0.element : "" },
+                         numbers: r.numbers.enumerated().map { $0.offset == label ? $0.element : nil })
+            }, originalHeaders: c.originalHeaders)
+        }
+        let want = vm.settings.filterColumns.filter { current.index(of: $0) != nil }
+        let del = Set(want.filter { ScreenerViewModel.isDeliveryColumn($0) })
+        let px = Set(want.filter { ScreenerViewModel.priceT3Names.contains($0) })
+        if !del.isEmpty { t = vm.withDeliveryValues(t, asOf: d, only: del, who: "Gainer pages") }
+        if !px.isEmpty { t = vm.withPriceT3Values(t, asOf: d, only: px) }
+        var out: [String: SheetRow] = [:]
+        for r in t.rows { out[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()] = r }
+        return out
+    }
+}
+
 /// The replay controls shown above the gainers table while a stock replays.
 struct ReplayState: Equatable {
     var symbol: String
@@ -111,6 +143,7 @@ struct ReplayBar: View {
 struct DayPager: View {
     @EnvironmentObject var vm: ScreenerViewModel
     @Binding var older: Bool
+    var loading = false
     @AppStorage("pages.secs") private var secs = 1.5
     @State private var playing = false
 
@@ -125,6 +158,7 @@ struct DayPager: View {
             Button { go(i - 1, days) } label: { Image(systemName: "chevron.right") }.disabled(i == 0)
                 .help("Newer day")
             Text(label(i, days)).font(.callout.monospacedDigit()).frame(width: 190, alignment: .leading)
+            if loading { ProgressView().controlSize(.mini).help("Loading that day's values") }
             if days.count > 1 {
                 Text(days.last!.suffix(5)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 Slider(value: Binding(get: { Double(days.count - 1 - i) },
@@ -141,6 +175,7 @@ struct DayPager: View {
         .task(id: "\(playing)|\(i)") {
             guard playing else { return }
             guard i < days.count - 1 else { playing = false; return }
+            while loading && !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }   // let the page fill first
             try? await Task.sleep(nanoseconds: UInt64(secs * 1e9))
             if !Task.isCancelled, playing { go(i + 1, days) }
         }

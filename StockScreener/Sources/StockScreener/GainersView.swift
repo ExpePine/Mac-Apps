@@ -13,6 +13,8 @@ struct GainersView: View {
     @State private var selection: [SheetRow] = []
     @State private var replay: ReplayState?
     @State private var pageOlder = true          // slide direction of the day pages
+    @State private var pastRows: [String: [String: SheetRow]] = [:]   // day → symbol → that day's row
+    @State private var pastLoading = false
     @AppStorage("rewind.days") private var replayDays = 7
     @AppStorage("rewind.secs") private var replaySecs = 1.0
     /// Your column order and hidden columns for this table (names; "\u{1F}"-separated).
@@ -65,7 +67,7 @@ struct GainersView: View {
             Divider()
             controls(day: day, gainers: gainers)
             Divider()
-            DayPager(older: $pageOlder)
+            DayPager(older: $pageOlder, loading: pastLoading)
             Divider()
             summary(day: day, gainers: gainers)
             Divider()
@@ -85,6 +87,16 @@ struct GainersView: View {
             }
         }
         .clipped()
+        .task(id: "\(day)|\(gainers.count)|\(vm.table.rows.count)") {          // a past page: that day's values, not today's
+            guard day != vm.gainerDays.first else { return }
+            let syms = Set(gainers.map { $0.symbol.uppercased() })
+            if let have = pastRows[day], syms.isSubset(of: Set(have.keys)) { return }
+            pastLoading = true
+            let rows = await Rewind.dayRows(vm, day: day, symbols: syms)
+            if pastRows.count > 30 { pastRows.removeAll() }
+            pastRows[day] = rows
+            pastLoading = false
+        }
         .navigationTitle("Daily Gainers")
         .task(id: replay.map { "\($0.symbol)|\($0.token)|\(replayDays)" }) {       // load the frames
             guard let s = replay else { return }
@@ -377,6 +389,16 @@ struct GainersView: View {
     }
 
     private func gainerRow(_ g: GainerRow, day: String, sc: Int?, periodCol: String?) -> SheetRow {
+        if day != vm.gainerDays.first, let past = pastRows[day]?[g.symbol.uppercased()], past.cells.count == g.row.cells.count {
+            // a past page: the row as it was that day (saved sheet + delivery / T3 as of the day)
+            return liveRow(GainerRow(row: SheetRow(id: g.row.id, cells: past.cells, numbers: past.numbers),
+                                     symbol: g.symbol, change: g.change, close: g.close, fromYahoo: g.fromYahoo),
+                           day: day, sc: sc, periodCol: periodCol)
+        }
+        return liveRow(g, day: day, sc: sc, periodCol: periodCol)
+    }
+
+    private func liveRow(_ g: GainerRow, day: String, sc: Int?, periodCol: String?) -> SheetRow {
         if let rp = replay, let f = rp.frame, rp.symbol.uppercased() == g.symbol.uppercased(), f.row.cells.count == g.row.cells.count {
             // ↺ replaying: this stock's row as it was on f.day
             var cells = f.row.cells, nums = f.row.numbers
@@ -457,7 +479,7 @@ struct GainersView: View {
         return VStack(spacing: 0) {
             ReplayBar(state: $replay)
             SheetTableView(headers: derived.headers, originalHeaders: derived.originalHeaders, columns: cols, rows: rows,
-                           version: version &+ rows.count &+ replayVersion &+ (sortColumn ?? -1) &* 31 &+ (sortDescending ? 1 : 0),
+                           version: version &+ rows.count &+ replayVersion &+ (pastRows[day]?.count ?? 0) &* 13 &+ (sortColumn ?? -1) &* 31 &+ (sortDescending ? 1 : 0),
                            emphasizedColumn: dayCol, sortColumn: sortColumn, sortDescending: sortDescending,
                            painter: painter, frozenColumns: 1,
                            onHeaderClick: { i in
