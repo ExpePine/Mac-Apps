@@ -356,6 +356,13 @@ struct GainersView: View {
         return r.idx &* 7919 &+ r.frames.count &+ (r.loading ? 1 : 0) &+ r.token &* 31
     }
 
+    /// ↺ replay shade: deepest on the oldest day, fading to none on today
+    private func replayTint(_ row: SheetRow) -> NSColor? {
+        guard let r = replay, !r.loading, r.frames.count > 1, vm.rowKey(row).uppercased() == r.symbol.uppercased() else { return nil }
+        let age = Double(r.frames.count - 1 - r.idx) / Double(r.frames.count - 1)      // 1 = oldest, 0 = today
+        return age <= 0 ? nil : NSColor.systemIndigo.withAlphaComponent(CGFloat(0.08 + 0.42 * age))
+    }
+
     private func toggleReplay(_ row: SheetRow) {
         let sym: String = vm.rowKey(row)
         if replay?.symbol == sym { replay = nil; return }
@@ -467,6 +474,7 @@ struct GainersView: View {
                            pColor: { row in vm.pickColor(vm.rowKey(row), day: day) },
                            onPClick: { row in if let g = byID[row.id] { vm.cyclePick(g, day: day) } },
                            onRClick: { row in toggleReplay(row) },
+                           rowTint: replay == nil ? nil : { row in replayTint(row) },
                            onSelectRows: { selection = $0 },
                            rowMenu: { row in vm.rowMenu(row, selection: selection, openWindow: openWindow, queue: rows) },
                            onColumnOrder: { order in

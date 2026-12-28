@@ -54,6 +54,7 @@ struct SheetTableView: NSViewRepresentable {
     var pColor: ((SheetRow) -> NSColor)? = nil
     var onPClick: ((SheetRow) -> Void)? = nil
     var onRClick: ((SheetRow) -> Void)? = nil       // ↺ rewind: this stock's past days
+    var rowTint: ((SheetRow) -> NSColor?)? = nil    // whole-row shade (↺ replay: deeper = further in the past)
     /// Find (⌘F): cells containing this text are outlined; `findCurrent` (row index, column) is focused.
     var findQuery = ""
     var findCurrent: FindMatch? = nil
@@ -531,7 +532,7 @@ struct SheetTableView: NSViewRepresentable {
             cell.configure(text: text,
                            alignRight: isNumber,
                            bold: index == parent.emphasizedColumn || tableView === leftTable,
-                           background: parent.painter?.color(for: data, column: index),
+                           background: parent.painter?.color(for: data, column: index) ?? parent.rowTint?(data),
                            suffix: index == (parent.chartDotsAfter ?? 0) ? parent.labelSuffix?(data) : nil,
                            prefix: parent.cellTag?(data, index))
             cell.animatesShape = index < parent.headers.count && parent.headers[index].hasPrefix("SHAPE")
