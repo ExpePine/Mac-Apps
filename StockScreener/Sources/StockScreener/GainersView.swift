@@ -11,8 +11,9 @@ struct GainersView: View {
     @State private var sortColumn: Int?
     @State private var sortDescending = true
     @State private var selection: [SheetRow] = []
-    @State private var rewindSymbol: String?
-    struct RewindID: Identifiable { let symbol: String; var id: String { symbol } }
+    @State private var replay: ReplayState?
+    @AppStorage("rewind.days") private var replayDays = 7
+    @AppStorage("rewind.secs") private var replaySecs = 1.0
     /// Your column order and hidden columns for this table (names; "\u{1F}"-separated).
     @AppStorage("gainers.colOrder") private var colOrderRaw = ""
     @AppStorage("gainers.colHidden") private var colHiddenRaw = ""
@@ -78,8 +79,20 @@ struct GainersView: View {
             }
         }
         .navigationTitle("Daily Gainers")
-        .sheet(item: Binding(get: { rewindSymbol.map { RewindID(symbol: $0) } }, set: { rewindSymbol = $0?.symbol })) { r in
-            RewindView(symbol: r.symbol).environmentObject(vm)
+        .task(id: replay.map { "\($0.symbol)|\($0.token)|\(replayDays)" }) {       // load the frames
+            guard let s = replay else { return }
+            replay?.loading = true
+            let fr = await Rewind.frames(vm, symbol: s.symbol, n: replayDays)
+            guard replay?.symbol == s.symbol else { return }
+            replay?.frames = fr; replay?.idx = 0; replay?.loading = false; replay?.playing = true
+        }
+        .task(id: replay.map { "\($0.symbol)|\($0.idx)|\($0.playing)|\($0.loading)" }) {   // play
+            guard let s = replay, s.playing, !s.loading, s.idx < s.frames.count - 1 else {
+                if let s = replay, s.playing, !s.loading { replay?.playing = false }
+                return
+            }
+            try? await Task.sleep(nanoseconds: UInt64(replaySecs * 1e9))
+            if !Task.isCancelled, replay?.symbol == s.symbol { replay?.idx = s.idx + 1 }
         }
         // Quick takes its pictures in pages hidden under this window's content (they must be in a visible window to draw)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -339,6 +352,15 @@ struct GainersView: View {
     // MARK: Table
 
     private func gainerRow(_ g: GainerRow, day: String, sc: Int?, periodCol: String?) -> SheetRow {
+        if let rp = replay, let f = rp.frame, rp.symbol.uppercased() == g.symbol.uppercased(), f.row.cells.count == g.row.cells.count {
+            // ↺ replaying: this stock's row as it was on f.day
+            var cells = f.row.cells, nums = f.row.numbers
+            cells += [f.chg.map { String(format: "%+.2f%%", $0) } ?? "", f.close.map { String(format: "%.2f", $0) } ?? "",
+                      "↺ " + f.day, "", "", ""]
+            nums += [f.chg, f.close, nil, nil, nil, nil]
+            if periodCol != nil { cells.append(""); nums.append(nil) }
+            return SheetRow(id: g.row.id, cells: cells, numbers: nums)
+        }
         let why: String = vm.reason(g.symbol, day: day) ?? ""
         let rot = sc.flatMap { vm.sectorRotation(g.row.text($0), day: day) }
         let dayCh: Double? = periodCol == nil ? g.change : vm.priceBook.series(for: g.symbol)?.dailyChange(on: day)
@@ -408,8 +430,9 @@ struct GainersView: View {
         let rulesHere = vm.settings.gainersShowFilterColumns ? vm.settings.cellRules : vm.settings.cellRules.filter { $0.paint == symName }
         let painter: CellPainter? = rulesHere.isEmpty ? nil : CellPainter(rulesHere, table: derived)
         return VStack(spacing: 0) {
+            ReplayBar(state: $replay)
             SheetTableView(headers: derived.headers, originalHeaders: derived.originalHeaders, columns: cols, rows: rows,
-                           version: version &+ rows.count &+ (sortColumn ?? -1) &* 31 &+ (sortDescending ? 1 : 0),
+                           version: version &+ rows.count &+ (replay.map { $0.idx &* 7919 &+ $0.frames.count &+ ($0.loading ? 1 : 0) } ?? 0) &+ (sortColumn ?? -1) &* 31 &+ (sortDescending ? 1 : 0),
                            emphasizedColumn: dayCol, sortColumn: sortColumn, sortDescending: sortDescending,
                            painter: painter, frozenColumns: 1,
                            onHeaderClick: { i in
@@ -432,7 +455,10 @@ struct GainersView: View {
                            onSClick: { row in vm.shotSymbol = vm.rowKey(row); openWindow(id: "shots") },
                            pColor: { row in vm.pickColor(vm.rowKey(row), day: day) },
                            onPClick: { row in if let g = byID[row.id] { vm.cyclePick(g, day: day) } },
-                           onRClick: { row in rewindSymbol = vm.rowKey(row) },
+                           onRClick: { row in
+                               let sym = vm.rowKey(row)
+                               replay = replay?.symbol == sym ? nil : ReplayState(symbol: sym, token: (replay?.token ?? 0) + 1)
+                           },
                            onSelectRows: { selection = $0 },
                            rowMenu: { row in vm.rowMenu(row, selection: selection, openWindow: openWindow, queue: rows) },
                            onColumnOrder: { order in

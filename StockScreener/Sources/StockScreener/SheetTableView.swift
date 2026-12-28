@@ -148,7 +148,7 @@ struct SheetTableView: NSViewRepresentable {
             }
             if onRClick != nil {
                 c.addBadgeColumn(Coordinator.rID, title: "↺",
-                                 tip: "↺ Rewind — this stock's values on the past days (7 / 22 / 66 …)",
+                                 tip: "↺ Replay — play this stock's row through its past days, in place (click again to stop)",
                                  to: frozen.isEmpty ? right : left)
             }
             if sColor != nil {
@@ -501,7 +501,7 @@ struct SheetTableView: NSViewRepresentable {
             }
             if let tableColumn, tableColumn.identifier == Self.rID, row < (parent?.rows.count ?? 0) {
                 let cell = (tableView.makeView(withIdentifier: rCellID, owner: nil) as? ECellView) ?? {
-                    let v = ECellView(letter: "↺", tip: "Click: this stock's past days")
+                    let v = ECellView(letter: "↺", tip: "Click: replay this row through past days")
                     v.identifier = rCellID
                     return v
                 }()
