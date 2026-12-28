@@ -370,6 +370,12 @@ struct GainersView: View {
 
     // MARK: Table
 
+    private func tableVersion(day: String, rows: Int) -> Int {
+        let past: Int = (pastRows[day]?.count ?? 0) &* 13
+        let sort: Int = (sortColumn ?? -1) &* 31 &+ (sortDescending ? 1 : 0)
+        return version &+ rows &+ replayVersion &+ past &+ sort
+    }
+
     private var replayVersion: Int {
         guard let r = replay else { return 0 }
         return r.idx &* 7919 &+ r.frames.count &+ (r.loading ? 1 : 0) &+ r.token &* 31
@@ -479,7 +485,7 @@ struct GainersView: View {
         return VStack(spacing: 0) {
             ReplayBar(state: $replay)
             SheetTableView(headers: derived.headers, originalHeaders: derived.originalHeaders, columns: cols, rows: rows,
-                           version: version &+ rows.count &+ replayVersion &+ (pastRows[day]?.count ?? 0) &* 13 &+ (sortColumn ?? -1) &* 31 &+ (sortDescending ? 1 : 0),
+                           version: tableVersion(day: day, rows: rows.count),
                            emphasizedColumn: dayCol, sortColumn: sortColumn, sortDescending: sortDescending,
                            painter: painter, frozenColumns: 1,
                            onHeaderClick: { i in
