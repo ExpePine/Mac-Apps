@@ -88,7 +88,7 @@ enum ShortlistStore {
 }
 
 extension ScreenerViewModel {
-    private static var prevCache: (day: String, rows: [String: SheetRow], headers: [String])?
+    private static var prevCache: (day: String, rows: [String: SheetRow], headers: [String], rev: Int, used: Set<String>)?
 
     /// Previous day's text when a cell's value differs from it (the Filter shades its border); nil = unchanged / unknown.
     func previousValue(_ row: SheetRow, column c: Int) -> String? {
@@ -110,19 +110,30 @@ extension ScreenerViewModel {
         guard let label = labelIndex else { return nil }
         let liveKey = HistoryStore.dayKey(dataDay(of: table))
         guard let prev = HistoryStore.days().filter({ $0 < liveKey }).last else { return nil }
-        if let c = Self.prevCache, c.day == prev, c.headers == table.headers {
-            return (c.rows, table)
+        var used = Set(settings.cellRules.map(\.condition.column))
+        used.formUnion(settings.filterColumns)
+        used.formUnion(TrackerCenter.shared.file.watches.map(\.column))
+        if let c = Self.prevCache, c.day == prev, c.rev == DeliveryCenter.shared.revision, c.used == used,
+           Set(table.headers).subtracting(c.headers).isEmpty {
+            if c.headers == table.headers { return (c.rows, table) }
+            // same day, columns moved or added (each rebuild adds its columns): move the cells by name — no
+            // reading the file or redoing its delivery columns again (that was ~2.6 s per rebuild)
+            var at: [String: Int] = [:]
+            for (i, h) in c.headers.enumerated() where at[h] == nil { at[h] = i }
+            let map = table.headers.map { at[$0] }
+            let rows = c.rows.mapValues { r in
+                SheetRow(id: r.id, cells: map.map { $0.flatMap { $0 < r.cells.count ? r.cells[$0] : nil } ?? "" },
+                         numbers: map.map { $0.flatMap { $0 < r.numbers.count ? r.numbers[$0] : nil } })
+            }
+            return (rows, table)                         // the cache keeps the wider column set
         }
         guard let data = HistoryStore.load(prev), let aligned = ScreenerViewModel.align(data, to: table) else { return nil }
         // only the columns something looks at: cell rules, the Filter's columns (change borders), tracker watches —
         // the full set (every M_ / W_ column…) costs several seconds per rebuild
-        var used = Set(settings.cellRules.map(\.condition.column))
-        used.formUnion(settings.filterColumns)
-        used.formUnion(TrackerCenter.shared.file.watches.map(\.column))
         let t = withDeliveryValues(aligned, asOf: prev, only: used)
         var map: [String: SheetRow] = [:]
         for r in t.rows { map[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()] = r }
-        Self.prevCache = (prev, map, table.headers)
+        Self.prevCache = (prev, map, table.headers, DeliveryCenter.shared.revision, used)
         return (map, t)
     }
 
