@@ -172,7 +172,7 @@ extension ScreenerViewModel {
     /// The delivery columns as they were on `day` (C/DL2C = that day's close ÷ that day's DEL2C).
     /// `only`: just these columns (a formula's) are recalculated — the rest keep whatever the table had.
     func withDeliveryValues(_ t: SheetTable, asOf day: String, monthCols: Bool = true, only: Set<String>? = nil,
-                            who: String = "", background: Bool = false) -> SheetTable {
+                            who: String = "", background: Bool = false, pre: [String: DeliveryColumns]? = nil) -> SheetTable {
         let dc = DeliveryCenter.shared
         guard !dc.storedDays.isEmpty, let label = labelIndex else { return t }
         let idx = t.headers.enumerated().filter { Self.isDeliveryColumn($0.element) && (only?.contains($0.element) ?? true) }
@@ -186,6 +186,7 @@ extension ScreenerViewModel {
         // only the stocks in this table (a one-row table — the trace-back — then costs one stock, not all of them)
         let cols: [String: DeliveryColumns] = {
             if !needCols { return [:] }
+            if let pre { return pre }                                     // worked out already (off the main thread)
             // the costly STEEP_Z / Z_PRANK / DEAL_PRANK only when one of them is wanted
             let extras = idx.contains { ["STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"].contains($0.n) }
             if t.rows.count > 50 { return DeliveryColumns.all(dc.book, asOf: day, extras: extras, who: who, background: background) }

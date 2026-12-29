@@ -93,6 +93,15 @@ struct CustomMark: Codable, Identifiable, Equatable {
                 let cols = FormulaDaysCenter.columns(of: .formula(CustomMarks.cross(m.formula)?.cond ?? m.formula), headers: headers)
                 return (m, cols.filter { ScreenerViewModel.isDeliveryColumn($0) }, cols.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) })
             }
+            // the delivery columns of every day, worked out off the main thread in one go (was day by day on it)
+            let anyDel = plan.contains { !$0.1.isEmpty }
+            let extras = plan.contains { $0.1.contains { ["STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"].contains($0) } }
+            let perDay: [String: DeliveryColumns] = anyDel ? await Task.detached(priority: .userInitiated) {
+                var o: [String: DeliveryColumns] = [:]
+                for d in s.days { if Task.isCancelled { break }; o[d] = DeliveryColumns.of(s, latestDay: d, extras: extras) }
+                return o
+            }.value : [:]
+            if Task.isCancelled { busy = ""; return }
             var prev: [UUID: Bool] = [:]      // "A crosses B": was A > B on the previous day checked
             var sheets: [String: SheetTable] = [:]
             for (k, d) in s.days.enumerated() {
@@ -110,7 +119,7 @@ struct CustomMark: Codable, Identifiable, Equatable {
                         base = t
                     }
                     guard !base.rows.isEmpty else { continue }
-                    let t = delCols.isEmpty ? base : vm.withDeliveryValues(base, asOf: d, only: Set(delCols))
+                    let t = delCols.isEmpty ? base : vm.withDeliveryValues(base, asOf: d, only: Set(delCols), pre: perDay[d].map { [sym: $0] } ?? [:])
                     do {
                         guard let r = t.rows.first else { continue }
                         var hit: Bool

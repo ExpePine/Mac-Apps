@@ -618,6 +618,8 @@ struct DeliveryMiniChart: View {
     @AppStorage("delsmac.shade2") private var shadeLevel = 90.0
     @AppStorage("chart.styleRev") private var styleRev = 0
     @ObservedObject private var candleCache = CandleCache.shared
+    @State private var gen = 0                       // bumped when a setting that changes the chart changes
+    @State private var pushTask: Task<Void, Never>?
     @EnvironmentObject var vm: ScreenerViewModel
     private var showChart3: Bool { lower == "chart3" }
 
@@ -697,54 +699,83 @@ struct DeliveryMiniChart: View {
         .onChange(of: del2Len) { _ in push(); dc.refreshColumns() }
         .onChange(of: shadeLevel) { _ in push() }
         .onChange(of: candleCache.revision) { _ in push() }
-        .onChange(of: styleRev) { _ in push() }
+        .onChange(of: styleRev) { _ in gen &+= 1; push() }
         .onAppear { if lower == "both" { lower = "delivery" } }
         .onChange(of: vm.priceBook.series.count) { _ in if showChart3 { push() } }
         .onAppear { dc.loadIfNeeded(); push() }
         .task(id: symbol + "|" + (focus ?? "")) { push() }
-        .onChange(of: dc.revision) { _ in push() }
+        .onChange(of: dc.revision) { _ in gen &+= 1; push() }
         .onChange(of: fmarks.revision) { _ in push() }
         .onChange(of: cmarks.revision) { _ in push() }
         .onChange(of: pine.revision) { _ in push() }
-        .onChange(of: vm.settings.chartLinkColumn) { _ in push() }
-        .onChange(of: addDeals) { _ in push(); DeliveryCenter.shared.refreshColumns() }
-        .onChange(of: showM) { _ in push() }
-        .onChange(of: showW) { _ in push() }
-        .onChange(of: hiChgMin) { _ in push() }
-        .onChange(of: lineGrowN) { _ in push() }
-        .onChange(of: lineGrowN2) { _ in push() }
-        .onChange(of: lineGrowN3) { _ in push() }
-        .onChange(of: range) { _ in push() }
-        .onChange(of: metricRaw) { _ in push() }
-        .onChange(of: basis) { _ in push(); DeliveryCenter.shared.refreshColumns() }
-        .onChange(of: colorScheme) { _ in push() }
-        .onChange(of: layersRaw) { _ in push() }
-        .onChange(of: t3Rev) { _ in push() }
+        .onChange(of: vm.settings.chartLinkColumn) { _ in gen &+= 1; push() }
+        .onChange(of: addDeals) { _ in gen &+= 1; push(); DeliveryCenter.shared.refreshColumns() }
+        .onChange(of: showM) { _ in gen &+= 1; push() }
+        .onChange(of: showW) { _ in gen &+= 1; push() }
+        .onChange(of: hiChgMin) { _ in gen &+= 1; push() }
+        .onChange(of: lineGrowN) { _ in gen &+= 1; push() }
+        .onChange(of: lineGrowN2) { _ in gen &+= 1; push() }
+        .onChange(of: lineGrowN3) { _ in gen &+= 1; push() }
+        .onChange(of: range) { _ in gen &+= 1; push() }
+        .onChange(of: metricRaw) { _ in gen &+= 1; push() }
+        .onChange(of: basis) { _ in gen &+= 1; push(); DeliveryCenter.shared.refreshColumns() }
+        .onChange(of: colorScheme) { _ in gen &+= 1; push() }
+        .onChange(of: layersRaw) { _ in gen &+= 1; push() }
+        .onChange(of: t3Rev) { _ in gen &+= 1; push() }
         .onChange(of: syncOffset) { _ in lw.refollow() }
-        .onChange(of: steepSpan) { _ in push() }
-        .onChange(of: zpLevel) { _ in push() }
-        .onChange(of: steepSource) { _ in push(); DeliveryCenter.shared.refreshColumns() }
-        .onChange(of: steepNorm) { _ in push() }
-        .onChange(of: steepTrig) { _ in push() }
-        .onChange(of: news.revision) { _ in push() }
-        .onChange(of: deals.revision) { _ in push() }
+        .onChange(of: steepSpan) { _ in gen &+= 1; push() }
+        .onChange(of: zpLevel) { _ in gen &+= 1; push() }
+        .onChange(of: steepSource) { _ in gen &+= 1; push(); DeliveryCenter.shared.refreshColumns() }
+        .onChange(of: steepNorm) { _ in gen &+= 1; push() }
+        .onChange(of: steepTrig) { _ in gen &+= 1; push() }
+        .onChange(of: news.revision) { _ in gen &+= 1; push() }
+        .onChange(of: deals.revision) { _ in gen &+= 1; push() }
         .onAppear { if ChartLayer.decode(layersRaw).contains(.deals) { DealsCenter.shared.update(days: 1800) } }
     }
 
+    /// Charts already built this session, by stock + settings — showing one again is instant.
+    @MainActor private static var memo: [String: LWChartData] = [:]
+    @MainActor private static var memoOrder: [String] = []
+
+    /// Builds the chart off the main thread (the legend alone works out ~20 values for every day), coalescing bursts
+    /// of changes, and shows a chart built before at once.
     private func push() {
         let sym = symbol.uppercased()
         guard let s = dc.book.series[sym] else { return }
-        let c3 = LWChartData.chart3(symbol: sym, series: s, prices: vm.priceBook.series(for: sym), length: del2Len == 300 ? 300 : 100,
-                                    full: full, range: range, dark: colorScheme == .dark)
-        if lower == "chart3" { lw.show(c3); centre(); return }
-        let ser = DeliverySeries.addDeals ? s.withDeals(sym) : s
-        var data = LWChartData.make(symbol: sym, series: ser, candles: CandleCache.shared.candles(sym) ?? Self.candles(vm.priceBook.series(for: sym), nse: s), metric: metric, length: max(2, length),
-                                    full: full, onlyRises: onlyRises, range: range, dark: colorScheme == .dark, calendar: dc.calendar,
-                                    layers: ChartLayer.decode(layersRaw), events: LWChartData.eventMarkers(sym, layers: ChartLayer.decode(layersRaw)), deals: LWChartData.dealBars(sym, layers: ChartLayer.decode(layersRaw)))
-        data.period = period
-        if period == "M" && (range == "6M" || range == "1Y") { data.range = "All" }     // 6 / 12 bars would be too few
-        lw.show(data)
-        centre()
+        let key = [sym, lower, period, "\(gen)", "\(dc.revision)", "\(news.revision)", "\(deals.revision)",
+                   "\(vm.priceBook.series.count)", "\(CandleCache.shared.candles(sym)?.count ?? -1)", colorScheme == .dark ? "d" : "l"].joined(separator: "|")
+        pushTask?.cancel()
+        if let m = Self.memo[key] { lw.show(m); centre(); return }
+        let prices = vm.priceBook.series(for: sym)
+        let isC3 = lower == "chart3"
+        let len = del2Len == 300 ? 300 : 100, full = self.full, range = self.range, dark = colorScheme == .dark
+        let ser = isC3 ? s : (DeliverySeries.addDeals ? s.withDeals(sym) : s)
+        let layers = ChartLayer.decode(layersRaw)
+        let candles = isC3 ? [] : (CandleCache.shared.candles(sym) ?? Self.candles(prices, nse: s))
+        let events = isC3 ? [] : LWChartData.eventMarkers(sym, layers: layers)
+        let dealBars = isC3 ? ([], [], "") : LWChartData.dealBars(sym, layers: layers)
+        let metric = self.metric, length = max(2, self.length), onlyRises = self.onlyRises, calendar = dc.calendar, period = self.period
+        pushTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 30_000_000)              // several changes at once → one build
+            if Task.isCancelled { return }
+            var data = await Task.detached(priority: .userInitiated) { () -> LWChartData in
+                if isC3 { return LWChartData.chart3(symbol: sym, series: ser, prices: prices, length: len, full: full, range: range, dark: dark) }
+                return Profiler.shared.measure("Chart · build delivery chart") {
+                    LWChartData.make(symbol: sym, series: ser, candles: candles, metric: metric, length: length,
+                                     full: full, onlyRises: onlyRises, range: range, dark: dark, calendar: calendar,
+                                     layers: layers, events: events, deals: dealBars)
+                }
+            }.value
+            if Task.isCancelled || symbol.uppercased() != sym { return }
+            if !isC3 {
+                data.period = period
+                if period == "M" && (range == "6M" || range == "1Y") { data.range = "All" }     // 6 / 12 bars would be too few
+            }
+            Self.memo[key] = data; Self.memoOrder.append(key)
+            while Self.memoOrder.count > 12 { Self.memo[Self.memoOrder.removeFirst()] = nil }
+            lw.show(data)
+            centre()
+        }
     }
 
     /// D / W / M for the TradingView chart now shown above (Chart 2 = monthly unless you change it).
