@@ -72,6 +72,14 @@ final class PineColumns: @unchecked Sendable {
 
     private var programs: [String: PineProgram] = [:]
     private var chartCache: [String: ChartOut] = [:]
+    /// Rough MB held by Pine's caches (app columns for all stocks, sheet columns, per-chart results).
+    var memoryMB: Double {
+        let app = appCache.days.values.reduce(0) { a, d in a + d.count * (d.first?.value.count ?? 0) * 8 + d.count * 80 }
+        let sheet = sheetCache.values.reduce(0) { a, c in a + c.values.reduce(0) { $0 + $1.count * 56 } }
+        return Double(app + sheet) / 1_048_576 + Double(chartCache.count) * 0.5
+    }
+    /// Drops the in-memory copies (the app-column days stay on disk and come back when needed).
+    func freeMemory() { appCache = ("", [:]); sheetCache = [:]; chartCache = [:]; chartOrder = [] }
     private var chartOrder: [String] = []
     private var computing = Set<String>()
     private var columnsTask: Task<Void, Never>?
@@ -182,6 +190,7 @@ final class PineColumns: @unchecked Sendable {
             }
             columnsStatus = "App columns for scripts: day \(k - from + 1)/\(days.count - from)"
         }
+        MemoryRelief.giveBack()                         // the all-stocks passes allocate and free a lot
         if added {
             let keep = Set(days.suffix(bars)); appCache.days = appCache.days.filter { keep.contains($0.key) }
             let snap = AppCacheDisk(key: key, days: appCache.days)

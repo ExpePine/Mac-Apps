@@ -327,7 +327,6 @@ struct LWChartData: Encodable {
             let volSm = DeliverySignal.avg(vol, DeliveryColumns.hiSma, ema: DeliveryMetric.signalIsEMA)  // VOLSMA = percentrank of this
             func put(_ k: String, _ e: Int, _ t: String) { d.trend["t:" + k, default: [:]][s.days[e]] = t }
             for e in gl.indices where e < s.days.count {
-                if let v = VarStore.rate(s.symbol.uppercased(), s.days[e]) { put("VAR", e, VarStore.legend(v)) }
                 if e < jms.count, jms[e] > 0 {
                     let cp = e > 0 && e < s.close.count && s.close[e - 1] > 0 ? String(format: " · CP %.3f", s.close[e] / s.close[e - 1]) : ""
                     let jpd = e > 0 && e < s.qty.count && s.qty[e - 1] > 0 ? String(format: " · JPD %.3f", s.qty[e] / s.qty[e - 1]) : ""
@@ -1248,7 +1247,7 @@ struct ChartStyle: Codable, Equatable {
         ("w:Z_PRANK", "W_Z_PRANK", "#CE93D8"), ("w:DEAL_PRANK", "W_DEAL_PRANK", "#CE93D8"),
         ("hichg", "HI_CHG % + days since a step up above the HI_CHG_DAYS setting", "#FFD54F"),
         ("linegrow", "LINE_GROW: smooth line ÷ smooth line N days ago (N in the LINE_GROW column's ▼)", "#FFAB40"),
-        ("t:VAR", "VaR · ELM · margin % (NSE Clearing, last 60 days)", "#69F0AE"), ("t:VD", "VD = volume ÷ delivered qty", "#69F0AE"), ("t:VDP", "VDP = percentrank(VD, 300)", "#69F0AE"), ("t:VOLSMA", "VOLSMA = DELSMA on traded volume", "#69F0AE"), ("t:JMP", "JMP = percentrank(smooth QTY / smooth QTY[1], 300)", "#69F0AE"), ("t:CAPM", "Monthly: C = highest(volume × close, 12) ₹ Cr · CapM = close when C last changed", "#69F0AE"), ("t:JP", "JP = smooth QTY / smooth QTY[1] · JPD = raw delivered qty / [1] · CP = close / close[1]", "#69F0AE"),
+("t:VD", "VD = volume ÷ delivered qty", "#69F0AE"), ("t:VDP", "VDP = percentrank(VD, 300)", "#69F0AE"), ("t:VOLSMA", "VOLSMA = DELSMA on traded volume", "#69F0AE"), ("t:JMP", "JMP = percentrank(smooth QTY / smooth QTY[1], 300)", "#69F0AE"), ("t:CAPM", "Monthly: C = highest(volume × close, 12) ₹ Cr · CapM = close when C last changed", "#69F0AE"), ("t:JP", "JP = smooth QTY / smooth QTY[1] · JPD = raw delivered qty / [1] · CP = close / close[1]", "#69F0AE"),
         ("t:HI_STEPS", "HI_STEPS (N in the column's ▼)", "#69F0AE"), ("t:HI_CLIMB", "HI_CLIMB %", "#69F0AE"),
         ("t:LINE_STEPS", "LINE_STEPS", "#69F0AE"), ("t:LINE_CLIMB", "LINE_CLIMB %", "#69F0AE"), ("t:PRESSURE", "PRESSURE", "#69F0AE"),
         ("t:LINE_STEPS_PRANK", "LINE_STEPS_PRANK", "#69F0AE"), ("t:PRICE_LINE_PR", "PRICE_LINE_PR", "#69F0AE"),

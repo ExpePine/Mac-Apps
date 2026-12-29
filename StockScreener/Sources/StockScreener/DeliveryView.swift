@@ -734,7 +734,7 @@ struct DeliveryMiniChart: View {
     }
 
     /// Charts already built this session, by stock + settings — showing one again is instant.
-    @MainActor private static var memo: [String: LWChartData] = [:]
+    @MainActor static var memo: [String: LWChartData] = [:]
     @MainActor private static var memoOrder: [String] = []
 
     /// Builds the chart off the main thread (the legend alone works out ~20 values for every day), coalescing bursts
@@ -772,7 +772,7 @@ struct DeliveryMiniChart: View {
                 if period == "M" && (range == "6M" || range == "1Y") { data.range = "All" }     // 6 / 12 bars would be too few
             }
             Self.memo[key] = data; Self.memoOrder.append(key)
-            while Self.memoOrder.count > 12 { Self.memo[Self.memoOrder.removeFirst()] = nil }
+            while Self.memoOrder.count > 6 { Self.memo[Self.memoOrder.removeFirst()] = nil }
             lw.show(data)
             centre()
         }

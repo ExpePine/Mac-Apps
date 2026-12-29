@@ -1055,8 +1055,12 @@ struct DeliveryColumns {
             self.colCache = (self.revision, b.days.last ?? "", cols)
             self.onReload?()
             if self.reloadAgain { self.reloadAgain = false; self.reload(); return }
-            // NSE Clearing VaR rates for the legend: the days not downloaded yet (last 60), quietly in the background
-            if !Airplane.on, !DemoShots.active { let ds = b.days; Task.detached(priority: .utility) { await VarStore.update(days: ds) } }
+            // VaR removed (was memory and downloads); its old files are cleared once
+            if !UserDefaults.standard.bool(forKey: "var.removed") {
+                UserDefaults.standard.set(true, forKey: "var.removed")
+                let f = HistoryStore.folder.deletingLastPathComponent().appendingPathComponent("VaR", isDirectory: true)
+                Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: f) }
+            }
             // once per session: find days missing against the trading calendar and fetch them
             if !self.repairedThisSession, !days.isEmpty, !DemoShots.active {
                 self.repairedThisSession = true

@@ -337,6 +337,15 @@ struct ProfilerView: View {
         for (n, t0) in p.open { out.append("RUNNING \(n) for \(Self.dur(p.since - t0))") }
         out.append("\nFREEZES (longest first): length · at · running")
         for x in p.stalls.sorted(by: { $0.seconds > $1.seconds }).prefix(40) { out.append("\(Self.dur(x.seconds)) · +\(Self.dur(x.at)) · \(x.busy)") }
+        let dc = DeliveryCenter.shared, mb = MultibaggerCenter.shared
+        let delPts = dc.book.series.values.reduce(0) { $0 + $1.qty.count }
+        let mbPts = mb.book.series.values.reduce(0) { $0 + $1.closes.count }
+        out.append("\nDATA IN MEMORY (estimates)")
+        out.append(String(format: "NSE delivery history · %ld stocks × %ld days · %.0f MB", dc.book.series.count, dc.book.days.count, Double(delPts) * 42 / 1_048_576))
+        out.append(String(format: "5-year multibagger prices · %ld stocks · %.0f MB", mb.book.series.count, Double(mbPts) * 56 / 1_048_576))
+        out.append(String(format: "Pine caches · %.0f MB", PineCenter.shared.memoryMB))
+        out.append(String(format: "Formula counts lists · %.0f MB", FormulaDaysCenter.shared.memoryMB))
+        out.append("Delivery charts kept · \(DeliveryMiniChart.memo.count)")
         out.append("\nWEB PAGES: pid · MB · CPU · pages")
         for pg in s.pages { out.append(String(format: "%d · %.0f · %.0f%% · %@", pg.id, pg.mb, pg.cpu, pg.label)) }
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(out.joined(separator: "\n"), forType: .string)

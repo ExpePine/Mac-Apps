@@ -17,6 +17,9 @@ import Darwin
     static func run(_ vm: ScreenerViewModel, deep: Bool = true) {
         let before = footprintMB()
         vm.clearTimelineCache()
+        PineCenter.shared.freeMemory()
+        CustomMarks.shared.freeMemory()
+        DeliveryChartMemo.clear()
         NotificationCenter.default.post(name: ReelPool.freeMemory, object: nil)
         if deep {
             let mbOpen = NSApp.windows.contains { $0.isVisible && ($0.title.hasPrefix("Multibaggers") || $0.title.hasPrefix("F ")) }
@@ -173,6 +176,8 @@ struct MemoryPanel: View {
                 row("5-year multibagger prices", mb.book.series.isEmpty ? "not loaded" : "\(mb.book.series.count) stocks · \(mbPts.formatted()) days", mbMB)
                 row("The sheet (today)", "\(vm.table.rows.count) rows × \(vm.table.headers.count) columns", tableMB * 2)
                 row("Past days kept for the timeline", "\(vm.timelineCache.count) of 3", tableMB * Double(vm.timelineCache.count))
+                row("Pine caches", "app columns for all stocks, sheet columns, chart results", PineCenter.shared.memoryMB)
+                row("Formula counts lists", "\(FormulaDaysCenter.shared.counts.count) formulas × days", FormulaDaysCenter.shared.memoryMB)
                 row("Web pages open (TradingView, charts)", "\(PageCounter.pages.allObjects.count) — each also runs as its own “Web Content” process in Activity Monitor (the in.tradingview.com row)", nil)
             }
             let tv = MemoryRelief.tvMemory()
@@ -226,3 +231,6 @@ enum PageCounter {
     static let pages = NSHashTable<WKWebView>.weakObjects()
     static func track(_ v: WKWebView) { pages.add(v) }
 }
+
+/// The delivery charts kept for instant re-showing (DeliveryView) — cleared by Free memory.
+enum DeliveryChartMemo { @MainActor static func clear() { DeliveryMiniChart.memo = [:] } }

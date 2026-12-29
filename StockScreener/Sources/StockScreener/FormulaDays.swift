@@ -56,6 +56,7 @@ struct FFormula: Identifiable, Hashable {
     static let shared = FormulaDaysCenter()
     /// formula key → day → matching symbols (nil = the day can't be judged: a column it uses wasn't stored)
     @Published private(set) var counts: [String: [String: [String]?]] = [:]
+    var memoryMB: Double { Double(counts.values.reduce(0) { a, d in a + d.values.reduce(0) { $0 + ($1?.count ?? 0) * 24 + 40 } }) / 1_048_576 }
     var why: [String: String] = [:]          // "day|formula key" → why that day is blank
     @Published private(set) var days: [String] = []          // oldest → newest; the last one is today's live data
     @Published private(set) var running = false

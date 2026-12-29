@@ -19,6 +19,7 @@ struct CustomMark: Codable, Identifiable, Equatable {
     @Published var list: [CustomMark] = [] { didSet { if list != oldValue { save(); cache = [:]; revision += 1 } } }
     weak var vm: ScreenerViewModel?
     private var cache: [String: [String: Set<String>]] = [:]   // symbol → day → ids (as strings) true that day
+    func freeMemory() { cache = [:] }
     private var errors: [UUID: String] = [:]
     private var task: Task<Void, Never>?
     private var cacheRev = -1
@@ -137,7 +138,9 @@ struct CustomMark: Codable, Identifiable, Equatable {
                 if k % 25 == 0 { await Task.yield() }
             }
             cache[sym] = out
+            if cache.count > 40 { cache = [sym: out] }
             busy = ""
+            MemoryRelief.giveBack()
             revision += 1
         }
     }
