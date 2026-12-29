@@ -98,8 +98,10 @@ struct CustomMark: Codable, Identifiable, Equatable {
             let anyDel = plan.contains { !$0.1.isEmpty }
             let extras = plan.contains { $0.1.contains { ["STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"].contains($0) } }
             let perDay: [String: DeliveryColumns] = anyDel ? await Task.detached(priority: .userInitiated) {
+                let days = s.days                                  // 3 cores, one day each
+                let v = Par.map(days.count) { DeliveryColumns.of(s, latestDay: days[$0], extras: extras) }
                 var o: [String: DeliveryColumns] = [:]
-                for d in s.days { if Task.isCancelled { break }; o[d] = DeliveryColumns.of(s, latestDay: d, extras: extras) }
+                for (i, d) in days.enumerated() { o[d] = v[i] }
                 return o
             }.value : [:]
             if Task.isCancelled { busy = ""; return }

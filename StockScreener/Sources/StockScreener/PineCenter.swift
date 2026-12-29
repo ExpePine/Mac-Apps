@@ -136,9 +136,10 @@ final class PineColumns: @unchecked Sendable {
         return await Task.detached(priority: .userInitiated) { () -> [String: [Double]] in
             var out: [String: [Double]] = Dictionary(uniqueKeysWithValues: cols.map { ($0, [Double](repeating: .nan, count: days.count)) })
             let from = max(0, days.count - bars)
-            for k in from..<days.count {
-                let c = DeliveryColumns.of(s, latestDay: days[k], extras: true)
-                for n in cols { if let v = c.value(n) { out[n]![k] = v } }
+            let cs = Par.map(days.count - from) { DeliveryColumns.of(s, latestDay: days[from + $0], extras: true) }   // 3 cores
+            for (j, c) in cs.enumerated() {
+                guard let c else { continue }
+                for n in cols { if let v = c.value(n) { out[n]![from + j] = v } }
             }
             return out
         }.value

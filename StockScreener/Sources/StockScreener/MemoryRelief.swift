@@ -234,3 +234,19 @@ enum PageCounter {
 
 /// The delivery charts kept for instant re-showing (DeliveryView) — cleared by Free memory.
 enum DeliveryChartMemo { @MainActor static func clear() { DeliveryMiniChart.memo = [:] } }
+
+/// Runs `n` independent jobs on up to `workers` cores (default 3 of the 4: one stays free for the screen).
+enum Par {
+    static func map<T>(_ n: Int, workers: Int = 3, _ f: (Int) -> T) -> [T?] {
+        var out = [T?](repeating: nil, count: n)
+        guard n > 0 else { return out }
+        let w = max(1, min(workers, n)), lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: w) { k in
+            var part: [(Int, T)] = []
+            var i = k
+            while i < n { part.append((i, f(i))); i += w }
+            lock.lock(); for (j, v) in part { out[j] = v }; lock.unlock()
+        }
+        return out
+    }
+}
