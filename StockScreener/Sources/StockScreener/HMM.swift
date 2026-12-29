@@ -129,13 +129,36 @@ enum HMMTrainer {
                              trans: (0..<k).map { i in (0..<k).map { $0 == i ? 0.9 : 0.1 / Double(k - 1) } },
                              mean: mean, vari: vari)
         for it in 0..<iterations {
-            var sumStart = [Double](repeating: 1e-6, count: k)
-            var sumTrans = [[Double]](repeating: [Double](repeating: 1e-6, count: k), count: k)
-            var sumG = [Double](repeating: 1e-9, count: k)
-            var sumX = [[Double]](repeating: [Double](repeating: 0, count: dim), count: k)
-            var sumXX = [[Double]](repeating: [Double](repeating: 0, count: dim), count: k)
-            var ll = 0.0
-            for xs in seqs where xs.count > 2 {
+            // E-step: each sequence is independent → split them over up to 6 cores (fixed chunks, merged in
+            // order, so a run gives the same result every time; sums can differ from one core in the last digits)
+            struct Acc {
+                var sumStart: [Double], sumTrans: [[Double]], sumG: [Double], sumX: [[Double]], sumXX: [[Double]], ll = 0.0
+                init(k: Int, dim: Int, seed: Bool) {
+                    sumStart = [Double](repeating: seed ? 1e-6 : 0, count: k)
+                    sumTrans = [[Double]](repeating: [Double](repeating: seed ? 1e-6 : 0, count: k), count: k)
+                    sumG = [Double](repeating: seed ? 1e-9 : 0, count: k)
+                    sumX = [[Double]](repeating: [Double](repeating: 0, count: dim), count: k)
+                    sumXX = [[Double]](repeating: [Double](repeating: 0, count: dim), count: k)
+                }
+                mutating func add(_ o: Acc) {
+                    for s in sumStart.indices {
+                        sumStart[s] += o.sumStart[s]; sumG[s] += o.sumG[s]
+                        for j in sumTrans[s].indices { sumTrans[s][j] += o.sumTrans[s][j] }
+                        for d in sumX[s].indices { sumX[s][d] += o.sumX[s][d]; sumXX[s][d] += o.sumXX[s][d] }
+                    }
+                    ll += o.ll
+                }
+            }
+            let model0 = model
+            let work = seqs.filter { $0.count > 2 }
+            let parts = Par.map(min(6, max(1, work.count)), workers: 6) { w -> Acc in
+                let model = model0
+                var acc = Acc(k: k, dim: dim, seed: false)
+                var q = w
+                while q < work.count {
+                    let xs = work[q]; q += min(6, max(1, work.count))
+                    var ll = 0.0
+                    do {
                 let T = xs.count
                 var b = [[Double]](repeating: [Double](repeating: 0, count: k), count: T)
                 for t in 0..<T {
@@ -163,21 +186,29 @@ enum HMMTrainer {
                     var g = (0..<k).map { a[t][$0] * beta[$0] }
                     let gs = max(1e-300, g.reduce(0, +)); g = g.map { $0 / gs }
                     for s in 0..<k {
-                        sumG[s] += g[s]
-                        for d in 0..<dim { sumX[s][d] += g[s] * xs[t][d]; sumXX[s][d] += g[s] * xs[t][d] * xs[t][d] }
+                        acc.sumG[s] += g[s]
+                        for d in 0..<dim { acc.sumX[s][d] += g[s] * xs[t][d]; acc.sumXX[s][d] += g[s] * xs[t][d] * xs[t][d] }
                     }
-                    if t == 0 { for s in 0..<k { sumStart[s] += g[s] } ; break }
+                    if t == 0 { for s in 0..<k { acc.sumStart[s] += g[s] } ; break }
                     // xi(t-1, t)
                     var xiSum = 0.0
                     var xi = [[Double]](repeating: [Double](repeating: 0, count: k), count: k)
                     for i in 0..<k { for j in 0..<k { let v = a[t - 1][i] * model.trans[i][j] * b[t][j] * beta[j]; xi[i][j] = v; xiSum += v } }
-                    if xiSum > 0 { for i in 0..<k { for j in 0..<k { sumTrans[i][j] += xi[i][j] / xiSum } } }
+                    if xiSum > 0 { for i in 0..<k { for j in 0..<k { acc.sumTrans[i][j] += xi[i][j] / xiSum } } }
                     // beta(t-1)
                     var nb = [Double](repeating: 0, count: k)
                     for i in 0..<k { var v = 0.0; for j in 0..<k { v += model.trans[i][j] * b[t][j] * beta[j] }; nb[i] = v / c[t] }
                     let ns = nb.reduce(0, +); beta = ns > 0 ? nb.map { $0 / ns * Double(k) } : [Double](repeating: 1, count: k)
                 }
+            
+                    }
+                    acc.ll += ll
+                }
+                return acc
             }
+            var tot = Acc(k: k, dim: dim, seed: true)
+            for p in parts { if let p { tot.add(p) } }
+            let sumStart = tot.sumStart, sumTrans = tot.sumTrans, sumG = tot.sumG, sumX = tot.sumX, sumXX = tot.sumXX, ll = tot.ll
             let ss = sumStart.reduce(0, +)
             model.start = sumStart.map { $0 / ss }
             model.trans = sumTrans.map { row in let r = row.reduce(0, +); return row.map { $0 / r } }

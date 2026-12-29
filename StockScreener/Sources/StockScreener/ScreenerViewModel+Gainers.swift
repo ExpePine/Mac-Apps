@@ -82,8 +82,16 @@ extension ScreenerViewModel {
     /// Sheet stocks up ≥ threshold on `day`, from Yahoo prices only (today = the live price vs yesterday's close).
     func gainers(on day: String) -> [GainerRow] {
         let p = GainerPeriod.current
+        // views ask for this on every redraw: keep the answer per day + settings for 5 s (and until the table or
+        // the prices change), instead of re-working it out each time
+        let key = "\(day)|\(p.rawValue)|\(gainerThreshold)|\(GainerPeriod.calendar)|\(GainerUniverse.current.rawValue)|\(GainerUniverse.mcapMin)|\(priceBook.series.count)|\(priceBook.fetchedAt.timeIntervalSince1970)|\(table.rows.count)"
+        if let c = GainersMemo.map[key], Date().timeIntervalSince(c.at) < 5, GainersMemo.tableStamp == tableStamp { return c.rows }
         let all = yahooGainers(on: day, min: gainerThreshold, period: p, calendar: GainerPeriod.calendar)
-        return Self.inUniverse(all)
+        let out = Self.inUniverse(all)
+        if GainersMemo.tableStamp != tableStamp { GainersMemo.map = [:]; GainersMemo.tableStamp = tableStamp }
+        if GainersMemo.map.count > 40 { GainersMemo.map = [:] }
+        GainersMemo.map[key] = (Date(), out)
+        return out
     }
 
     /// Keeps gainers in the chosen Nifty index and above the chosen market cap (₹ Cr, shares × that day's close).
@@ -249,4 +257,10 @@ extension ScreenerViewModel {
         case .lagging: return "🔴 Lagging"
         }
     }
+}
+
+/// gainers(on:) answers kept briefly (see there).
+@MainActor enum GainersMemo {
+    static var map: [String: (at: Date, rows: [GainerRow])] = [:]
+    static var tableStamp = -1
 }

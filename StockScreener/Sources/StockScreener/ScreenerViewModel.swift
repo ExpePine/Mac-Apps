@@ -39,7 +39,8 @@ final class ScreenerViewModel: ObservableObject {
     }
 
     // Data
-    @Published private(set) var table = SheetTable() { didSet { rowMapCache = nil } }
+    @Published private(set) var table = SheetTable() { didSet { rowMapCache = nil; tableStamp &+= 1 } }
+    private(set) var tableStamp = 0             // changes with every new table (cache keys)
     private var rawTable = SheetTable()          // as downloaded, before your column names
     @Published private(set) var isLoading = false
     @Published private(set) var freshness: FreshnessState

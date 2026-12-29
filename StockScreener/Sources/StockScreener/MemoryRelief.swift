@@ -235,9 +235,11 @@ enum PageCounter {
 /// The delivery charts kept for instant re-showing (DeliveryView) — cleared by Free memory.
 enum DeliveryChartMemo { @MainActor static func clear() { DeliveryMiniChart.memo = [:] } }
 
-/// Runs `n` independent jobs on up to `workers` cores (default 3 of the 4: one stays free for the screen).
+/// Runs `n` independent jobs on up to `workers` threads: 6 (of the i5's 8) for work you started,
+/// `Par.background` (2) for work the app does by itself. Don't nest it.
 enum Par {
-    static func map<T>(_ n: Int, workers: Int = 3, _ f: (Int) -> T) -> [T?] {
+    static let study = 6, background = 2
+    static func map<T>(_ n: Int, workers: Int = study, _ f: (Int) -> T) -> [T?] {
         var out = [T?](repeating: nil, count: n)
         guard n > 0 else { return out }
         let w = max(1, min(workers, n)), lock = NSLock()
@@ -248,5 +250,23 @@ enum Par {
             lock.lock(); for (j, v) in part { out[j] = v }; lock.unlock()
         }
         return out
+    }
+}
+
+/// Loads saved sheets a few days ahead on other cores while the current day is processed
+/// (studies walk the days in order; reading + aligning a day was most of each step).
+@MainActor final class HistoryPrefetch {
+    private let days: [String], current: SheetTable, ahead: Int
+    private var tasks: [Int: Task<SheetTable?, Never>] = [:]
+    init(_ days: [String], to current: SheetTable, ahead: Int = Par.study) { self.days = days; self.current = current; self.ahead = ahead }
+    func table(_ k: Int) async -> SheetTable? {
+        for j in k..<min(days.count, k + ahead) where tasks[j] == nil {
+            let d = days[j], cur = current
+            tasks[j] = Task.detached(priority: .userInitiated) { HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: cur) } }
+        }
+        guard let t = tasks[k] else { return nil }
+        let v = await t.value
+        tasks[k] = nil
+        return v
     }
 }

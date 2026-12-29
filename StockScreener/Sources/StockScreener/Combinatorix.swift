@@ -151,10 +151,11 @@ enum CombiEngine {
         report.conditionCount = input.conditions.count
         report.hasContext = input.useContext && (!input.quadrants.isEmpty || !input.regimes.isEmpty)
         report.stocks = Set(input.days.flatMap(\.symbols)).count
-        for h in CombiHorizon.allCases {
-            progress?("\(h.rawValue): mining combinations…")
-            report.results[h] = mine(input, horizon: h)
-        }
+        // the horizons are independent: mine them at the same time (one core each)
+        let hs = CombiHorizon.allCases.map { $0 }
+        progress?("Mining " + hs.map(\.rawValue).joined(separator: " · ") + " at once…")
+        let res = Par.map(hs.count) { mine(input, horizon: hs[$0]) }
+        for (i, h) in hs.enumerated() { if let r = res[i] { report.results[h] = r } }
         report.allRounders = allRounders(report)
         return report
     }

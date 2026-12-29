@@ -68,8 +68,9 @@ import SwiftUI
             var prevRows: [String: SheetRow] = [:]
             var series: [String: ([String], [Double])] = [:]
             var dayIndex = 0
+            let pre = HistoryPrefetch(days, to: current)          // next days load on other cores meanwhile
             for (k, d) in days.enumerated() {
-                guard var t = await Task.detached(priority: .userInitiated, operation: { HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) } }).value else { continue }
+                guard var t = await pre.table(k) else { continue }
                 t = vm.withDeliveryValues(t, asOf: d)
                 let prevMap = prevRows
                 let ev = RuleEvaluator(rules: rules, features: feats.map(\.id), table: t) { r in prevMap[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()] }
