@@ -74,8 +74,9 @@ final class PineColumns: @unchecked Sendable {
     private var chartCache: [String: ChartOut] = [:]
     /// Rough MB held by Pine's caches (app columns for all stocks, sheet columns, per-chart results).
     var memoryMB: Double {
-        let app = appCache.days.values.reduce(0) { a, d in a + d.count * (d.first?.value.count ?? 0) * 8 + d.count * 80 }
-        let sheet = sheetCache.values.reduce(0) { a, c in a + c.values.reduce(0) { $0 + $1.count * 56 } }
+        var app = 0, sheet = 0
+        for d in appCache.days.values { app += d.count * ((d.first?.value.count ?? 0) * 8 + 80) }
+        for c in sheetCache.values { for x in c.values { sheet += x.count * 56 } }
         return Double(app + sheet) / 1_048_576 + Double(chartCache.count) * 0.5
     }
     /// Drops the in-memory copies (the app-column days stay on disk and come back when needed).
