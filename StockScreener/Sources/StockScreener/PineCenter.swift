@@ -283,7 +283,21 @@ final class PineColumns: @unchecked Sendable {
         guard var inp = input(symbol, sheetColumns: p.sheetColumns) else { return (p, nil, nil) }
         inp.others = others(p, except: symbol)
         if !p.appColumns.isEmpty, let s = DeliveryCenter.shared.book.series[symbol.uppercased()] {
-            let a = await Self.appSeries(s, days: inp.days, cols: p.appColumns, bars: Self.appBars)
+            // days already worked out for every stock (Filter columns pass) are taken from there; only the rest computed
+            let sym = symbol.uppercased()
+            let cachedCols = appCache.key.split(separator: "|", maxSplits: 1).last.map { $0.split(separator: ",").map(String.init) } ?? []
+            let cached: [String: [Double]] = p.appColumns.allSatisfy(cachedCols.contains) ? appCache.days.compactMapValues { $0[sym] } : [:]
+            let firstMissing = inp.days.indices.suffix(Self.appBars).first { cached[inp.days[$0]] == nil }
+            var a: [String: [Double]] = [:]
+            if cached.isEmpty { a = await Self.appSeries(s, days: inp.days, cols: p.appColumns, bars: Self.appBars) }
+            else if let fm = firstMissing { a = await Self.appSeries(s, days: inp.days, cols: p.appColumns, bars: inp.days.count - fm) }
+            if !cached.isEmpty {
+                for n in p.appColumns {
+                    var v = a[n] ?? [Double](repeating: .nan, count: inp.days.count)
+                    for (i, d) in inp.days.enumerated() { if let c = cached[d], let j = cachedCols.firstIndex(of: n), j < c.count, v[i].isNaN { v[i] = c[j] } }
+                    a[n] = v
+                }
+            }
             for (k, v) in a { inp.series[k] = v }
         }
         let r = await Task.detached(priority: .userInitiated) { PineRun(p, inp).run() }.value
