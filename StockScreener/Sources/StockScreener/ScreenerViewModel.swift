@@ -680,7 +680,13 @@ final class ScreenerViewModel: ObservableObject {
         let fr = t.index(of: "T3F") == nil ? "T3F" : "T3F (Yahoo)"
         let sr = t.index(of: "T3S") == nil ? "T3S" : "T3S (Yahoo)"
         let fm = PriceT3.fastM, sm = PriceT3.slowM
+        // each stock's 8 values only change with the day, the T3 settings or new prices: kept between rebuilds
+        // (the table is rebuilt dozens of times a day; this step was ~0.8 s each time)
+        let sig = "\(day)|\(f.length),\(f.factor),\(f.source)|\(s.length),\(s.factor),\(s.source)|\(fm.length),\(fm.factor),\(fm.source)|\(sm.length),\(sm.factor),\(sm.source)|\(priceBook.fetchedAt.timeIntervalSince1970)|\(priceBook.series.count)"
+        if T3Memo.sig != sig { T3Memo.sig = sig; T3Memo.rows = [:] }
         let rows = t.rows.map { row -> SheetRow in
+            let key = row.text(label).trimmingCharacters(in: .whitespaces).uppercased()
+            if let m = T3Memo.rows[key] { return SheetRow(id: row.id, cells: row.cells + m.cells, numbers: row.numbers + m.numbers) }
             let ser = priceBook.series(for: row.text(label))
             let a = ser.map { f.valueAndRising($0, on: day) }, b = ser.map { s.valueAndRising($0, on: day) }
             let av = a?.value, bv = b?.value
@@ -691,9 +697,10 @@ final class ScreenerViewModel: ObservableObject {
             let amv = am?.value, bmv = bm?.value
             let amr = am?.rising.map(Double.init), bmr = bm?.rising.map(Double.init)
             func n(_ v: Double?, _ f: String) -> String { v.map { String(format: f, $0) } ?? "" }
-            return SheetRow(id: row.id, cells: row.cells + [n(av, "%.2f"), n(bv, "%.2f"), n(ar, "%.0f"), n(br, "%.0f"),
-                                                            n(amv, "%.2f"), n(bmv, "%.2f"), n(amr, "%.0f"), n(bmr, "%.0f")],
-                            numbers: row.numbers + [av, bv, ar, br, amv, bmv, amr, bmr])
+            let cells = [n(av, "%.2f"), n(bv, "%.2f"), n(ar, "%.0f"), n(br, "%.0f"), n(amv, "%.2f"), n(bmv, "%.2f"), n(amr, "%.0f"), n(bmr, "%.0f")]
+            let nums = [av, bv, ar, br, amv, bmv, amr, bmr]
+            T3Memo.rows[key] = (cells, nums)
+            return SheetRow(id: row.id, cells: row.cells + cells, numbers: row.numbers + nums)
         }
         let extra = [fName, sName, fr, sr, "T3_FAST_M", "T3_SLOW_M", "T3FM", "T3SM"]
         return SheetTable(headers: t.headers + extra, rows: rows, originalHeaders: t.originalHeaders + extra)
@@ -1206,4 +1213,10 @@ final class ScreenerViewModel: ObservableObject {
 
         return FreshnessInfo(level: level, title: title, detail: parts.joined(separator: " · "))
     }
+}
+
+/// withPriceT3Columns' per-stock results (see there).
+@MainActor enum T3Memo {
+    static var sig = ""
+    static var rows: [String: (cells: [String], numbers: [Double?])] = [:]
 }

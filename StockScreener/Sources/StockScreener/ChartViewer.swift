@@ -296,6 +296,7 @@ struct ChartViewer: View {
             vm.chartStatus = status + " · preloaded"
             centreOnGoTo()
         } else {
+            web.freshIfBloated()                         // a TradingView page grows to 1.4 GB+ over hours: start a new one
             web.view.stopLoading()
             web.view.airLoad(url)
             centreOnGoTo()
@@ -486,6 +487,24 @@ final class WebHolder: NSObject, ObservableObject, WKUIDelegate, WKNavigationDel
     }
 
     func dropPreloaded() { spares.values.forEach(Self.close); spares = [:]; spareOrder = [] }
+
+    /// TradingView pages keep growing while you step through stocks (seen: 1.4 GB per page after 15 h). Before a
+    /// full load, a page whose process is over 700 MB, or that has loaded 25 charts, is swapped for a new one —
+    /// its memory goes back to macOS. Costs nothing extra: the chart was being loaded anyway.
+    private var loadsSinceFresh = 0
+    func freshIfBloated() {
+        loadsSinceFresh += 1
+        let v = view
+        var mb = 0.0
+        let sel = NSSelectorFromString("_webProcessIdentifier")
+        if v.responds(to: sel), let n = v.value(forKey: "_webProcessIdentifier") as? NSNumber, n.int32Value > 0,
+           let u = Profiler.usage(n.int32Value) { mb = u.mb }
+        guard mb > 700 || loadsSinceFresh >= 25 else { return }
+        loadsSinceFresh = 0
+        views[account] = make(account)                   // the page view picks it up (same as a preloaded swap)
+        Self.close(v)
+        swaps += 1
+    }
 
     override init() {
         super.init()
