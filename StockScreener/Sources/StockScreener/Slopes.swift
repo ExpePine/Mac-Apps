@@ -14,6 +14,8 @@ struct SlopeDef: Codable, Hashable, Identifiable {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
     }
 
+    static func isSlope(_ name: String) -> Bool { name.hasPrefix("SLOPE_") && all.contains { $0.name == name } }
+
     /// Least-squares slope of y against 0, 1, … (nil if any value is missing).
     static func slope(_ y: ArraySlice<Double?>) -> Double? {
         let n = Double(y.count)
@@ -57,8 +59,9 @@ struct SlopeDef: Codable, Hashable, Identifiable {
     }
 }
 
-/// The values the SLOPE_ Filter columns need: each of the last N days' columns for every stock, worked out in
-/// the background (2 cores) and kept — past days don't change until the NSE data is rebuilt.
+/// The values the SLOPE_ columns need: each day's base columns for every stock, worked out once per day and kept
+/// (past days don't change until the NSE data is rebuilt). Today's table: in the background (2 cores);
+/// Formula counts: as each day is counted.
 @MainActor final class SlopeHistory: ObservableObject {
     static let shared = SlopeHistory()
     @Published private(set) var busy = false
@@ -67,45 +70,75 @@ struct SlopeDef: Codable, Hashable, Identifiable {
     private var cols: [String] = []
     weak var vm: ScreenerViewModel?
 
-    /// Slope values for every stock, or nil while they are being worked out (a rebuild follows).
-    func values(_ defs: [SlopeDef]) -> [String: [String: Double]]? {
+    private func prepare(_ defs: [SlopeDef]) {
         let b = DeliveryCenter.shared.book
-        guard !defs.isEmpty, !b.days.isEmpty else { return [:] }
-        let wantCols = Array(Set(defs.map(\.column))).sorted()
-        let maxN = defs.map(\.n).max() ?? 2
-        let last = Array(b.days.suffix(maxN))
-        let k = "\(b.days.first ?? "")|\(b.days.last ?? "")|\(DeliveryCenter.shared.revision)|" + wantCols.joined(separator: ",")
-        if k != key { key = k; cols = wantCols; days = days.filter { last.contains($0.key) && cols == wantCols } }
-        let missing = last.filter { days[$0] == nil }
-        if !missing.isEmpty { fill(missing, key: k); return nil }
+        let want = Array(Set(defs.map(\.column)).union(cols)).sorted()   // keep columns asked for before
+        let k = "\(b.days.first ?? "")|\(DeliveryCenter.shared.revision)|" + want.joined(separator: ",")
+        if k != key { key = k; cols = want; days = [:] }
+    }
+
+    private func slopes(_ defs: [SlopeDef], window: [String]) -> [String: [String: Double]] {
         var out: [String: [String: Double]] = [:]
-        let syms = Set(days[last.last!]?.keys.map { $0 } ?? [])
+        guard let lastDay = window.last, let syms = days[lastDay]?.keys else { return out }
         for sym in syms {
             for d in defs {
-                guard let ci = cols.firstIndex(of: d.column), last.count >= d.n else { continue }
-                let ys = last.suffix(d.n).map { days[$0]?[sym]?[ci] ?? nil }
+                guard let ci = cols.firstIndex(of: d.column), window.count >= d.n else { continue }
+                let ys = window.suffix(d.n).map { days[$0]?[sym]?[ci] ?? nil }
                 if let v = SlopeDef.slope(ys[...]) { out[sym, default: [:]][d.name] = v }
             }
         }
         return out
     }
 
-    private func fill(_ missing: [String], key k: String) {
-        guard !busy else { return }
-        busy = true
+    private func window(_ defs: [SlopeDef], endingAt d: String?) -> [String] {
+        let b = DeliveryCenter.shared.book.days
+        let maxN = defs.map(\.n).max() ?? 2
+        guard let d else { return Array(b.suffix(maxN)) }
+        guard let i = b.lastIndex(where: { $0 <= d }) else { return [] }
+        return Array(b[max(0, i - maxN + 1)...i])
+    }
+
+    private func compute(_ d: String, background: Bool) async -> [String: [Double?]] {
         let b = DeliveryCenter.shared.book, cs = cols
-        Task {
-            for d in missing {
-                let m = await Task.detached(priority: .utility) { () -> [String: [Double?]] in
-                    DeliveryColumns.all(b, asOf: d, extras: true, who: "Slopes", background: true).mapValues { c in cs.map { c.value($0) } }
-                }.value
-                guard key == k else { break }
-                days[d] = m
+        return await Task.detached(priority: background ? .utility : .userInitiated) { () -> [String: [Double?]] in
+            DeliveryColumns.all(b, asOf: d, extras: true, who: "Slopes", background: background).mapValues { c in cs.map { c.value($0) } }
+        }.value
+    }
+
+    /// Today's slope values for every stock, or nil while they are being worked out (a rebuild follows).
+    func values(_ defs: [SlopeDef]) -> [String: [String: Double]]? {
+        guard !defs.isEmpty, !DeliveryCenter.shared.book.days.isEmpty else { return [:] }
+        prepare(defs)
+        let w = window(defs, endingAt: nil)
+        let missing = w.filter { days[$0] == nil }
+        if !missing.isEmpty {
+            if !busy {
+                busy = true
+                let k = key
+                Task {
+                    for d in missing { let m = await compute(d, background: true); guard key == k else { break }; days[d] = m }
+                    busy = false
+                    MemoryRelief.giveBack()
+                    if key == k { vm?.scheduleTableRebuild() }
+                }
             }
-            busy = false
-            MemoryRelief.giveBack()
-            if key == k { vm?.scheduleTableRebuild() }
+            return nil
         }
+        return slopes(defs, window: w)
+    }
+
+    /// Slope values as of a past day (Formula counts).
+    func values(_ defs: [SlopeDef], asOf d: String) async -> [String: [String: Double]] {
+        guard !defs.isEmpty else { return [:] }
+        prepare(defs)
+        let w = window(defs, endingAt: d)
+        for x in w where days[x] == nil {
+            let k = key
+            let m = await compute(x, background: false)
+            if key == k { days[x] = m }
+        }
+        if days.count > 400 { let keep = Set(w); days = days.filter { keep.contains($0.key) } }   // bounded
+        return slopes(defs, window: w)
     }
 }
 
@@ -163,11 +196,31 @@ extension ScreenerViewModel {
         SlopeHistory.shared.vm = self
         let v = SlopeHistory.shared.values(defs) ?? [:]
         let names = defs.map(\.name)
+        _ = label
         let rows = t.rows.map { r -> SheetRow in
             let m = v[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()]
             let xs = names.map { m?[$0] }
             return SheetRow(id: r.id, cells: r.cells + xs.map { $0.map { String(format: "%.4g", $0) } ?? "" }, numbers: r.numbers + xs)
         }
         return SheetTable(headers: t.headers + names, rows: rows, originalHeaders: t.originalHeaders + names)
+    }
+}
+
+extension ScreenerViewModel {
+    /// Puts slope values into existing SLOPE_ columns (Formula counts, past days).
+    func setSlopeValues(_ t: SheetTable, defs: [SlopeDef], values v: [String: [String: Double]]) -> SheetTable {
+        guard let label = t.index(of: settings.labelColumn) ?? (t.headers.isEmpty ? nil : 0) else { return t }
+        let idx = defs.compactMap { d in t.index(of: d.name).map { (d.name, $0) } }
+        guard !idx.isEmpty else { return t }
+        let rows = t.rows.map { r -> SheetRow in
+            var c = r.cells, n = r.numbers
+            let m = v[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()]
+            for (name, i) in idx where i < c.count {
+                let x = m?[name]
+                c[i] = x.map { String(format: "%.4g", $0) } ?? ""; n[i] = x
+            }
+            return SheetRow(id: r.id, cells: c, numbers: n)
+        }
+        return SheetTable(headers: t.headers, rows: rows, originalHeaders: t.originalHeaders)
     }
 }

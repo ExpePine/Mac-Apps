@@ -80,8 +80,8 @@ struct FFormula: Identifiable, Hashable {
         let u = UserDefaults.standard
         let keys = ["deliv.metric", DeliveryChartBasis.key, "deliv.length", "deliv.full", "deliv.onlyRises",
                     "deliv.addDeals", "hichg.min", "del2.len", "deliv.jumpMode", "line.growN", "hi.stepsN", "pressure.band",
-                    "t3fast", "t3slow", "t3fastM", "t3slowM"]
-        return "v5|" + keys.map { "\(u.object(forKey: $0) ?? "-")" }.joined(separator: "|")
+                    "t3fast", "t3slow", "t3fastM", "t3slowM", "slopes.defs"]
+        return "v6|" + keys.map { "\(u.object(forKey: $0) ?? "-")" }.joined(separator: "|")
     }
 
     private func checkSignature() {
@@ -206,7 +206,7 @@ struct FFormula: Identifiable, Hashable {
         var skipsAlso = false
         for p in fs where delOnly.contains(p.eff.key) {
             guard let a = also, a.activeCount > 0, !Self.deliveryOnly(p.eff, headers: headers) else { nseForm[p.eff.key] = p.eff; continue }
-            let keep = a.groups.filter { $0.activeCount > 0 && Self.columns(of: $0, headers: headers).allSatisfy { ScreenerViewModel.isDeliveryColumn($0) || ScreenerViewModel.priceT3Names.contains($0) } }
+            let keep = a.groups.filter { $0.activeCount > 0 && Self.columns(of: $0, headers: headers).allSatisfy { ScreenerViewModel.isDeliveryColumn($0) || ScreenerViewModel.priceT3Names.contains($0) || SlopeDef.isSlope($0) } }
             var e = FFormula(name: p.orig.name, source: p.orig.source, group: FilterGroup(mode: .all, groups: [p.orig.group] + keep),
                              quick: p.orig.quick, fresh: p.orig.fresh)
             e.num = p.orig.num
@@ -271,7 +271,7 @@ struct FFormula: Identifiable, Hashable {
                     if !isLive, crossPlan[p.eff.key] == nil, !lagKeys.contains(p.eff.key), let c = cache[d + "|" + p.eff.key] { result[p.orig.key, default: [:]][d] = .some(c); return false }
                     if !hasSheet && !delOnly.contains(p.eff.key) {                                 // needs a stored sheet
                         result[p.orig.key, default: [:]][d] = .some(nil)
-                        why[d + "|" + p.orig.key] = "No saved sheet on \(d), and this formula reads sheet columns: " + (usedCols[p.eff.key] ?? []).filter { !ScreenerViewModel.isDeliveryColumn($0) && !ScreenerViewModel.priceT3Names.contains($0) }.sorted().joined(separator: ", ")
+                        why[d + "|" + p.orig.key] = "No saved sheet on \(d), and this formula reads sheet columns: " + (usedCols[p.eff.key] ?? []).filter { !ScreenerViewModel.isDeliveryColumn($0) && !ScreenerViewModel.priceT3Names.contains($0) && !SlopeDef.isSlope($0) }.sorted().joined(separator: ", ")
                         return false
                     }
                     return true
@@ -293,6 +293,13 @@ struct FFormula: Identifiable, Hashable {
                         // T3F / T3S / T3FM / T3SM … from prices as of that day (stored sheets don't have them)
                         let px = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter { ScreenerViewModel.priceT3Names.contains($0) }) }
                         if !px.isEmpty, let t2 = table { table = vm.withPriceT3Values(t2, asOf: d, only: px) }
+                        // SLOPE_ columns as of that day (each day's base columns are worked out once and kept)
+                        let sl = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter(SlopeDef.isSlope)) }
+                        if !sl.isEmpty, let t2 = table {
+                            let defs = SlopeDef.all.filter { sl.contains($0.name) }
+                            let v = await SlopeHistory.shared.values(defs, asOf: d)
+                            table = vm.setSlopeValues(t2, defs: defs, values: v)
+                        }
                     }
                     if !lagSpecs.isEmpty, let tt = table {
                         table = Self.addLags(tt, specs: lagSpecs, label: label, day: d, k: k, days: evalDays, hist: &lagHist)
@@ -367,12 +374,12 @@ struct FFormula: Identifiable, Hashable {
     /// A formula that reads only columns the app computes from NSE delivery data (and Pine columns).
     static func deliveryOnly(_ f: FFormula, headers: [String]) -> Bool {
         let used = columns(of: f.group, headers: headers)
-        return !used.isEmpty && used.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) || ScreenerViewModel.priceT3Names.contains($0) }
+        return !used.isEmpty && used.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) || ScreenerViewModel.priceT3Names.contains($0) || SlopeDef.isSlope($0) }
     }
 
     /// Sheet columns a formula reads (none = can run on NSE-only days). Shown under each formula in Formula counts.
     func sheetColumns(_ f: FFormula, headers: [String]) -> [String] {
-        Self.columns(of: f.group, headers: headers).filter { !ScreenerViewModel.isDeliveryColumn($0) && !ScreenerViewModel.priceT3Names.contains($0) }.sorted()
+        Self.columns(of: f.group, headers: headers).filter { !ScreenerViewModel.isDeliveryColumn($0) && !ScreenerViewModel.priceT3Names.contains($0) && !SlopeDef.isSlope($0) }.sorted()
     }
 
     /// The columns a group's enabled conditions read: the exact column names of compare conditions, and for
