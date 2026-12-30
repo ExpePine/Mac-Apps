@@ -255,6 +255,14 @@ struct FFormula: Identifiable, Hashable {
             var prevCross: [String: [Set<String>]] = [:]     // each crossing formula's "A > B" sets on the day before
             var lagHist: [String: [String: [String: (String, Double?)]]] = [:]   // day → stock → column → value (for A[n])
             let current = vm.table
+            // saved sheets of the days that still need counting load ahead on other cores while a day is counted
+            let loadDays = evalDays.enumerated().filter { k, d in
+                let live = d == liveKey && k == evalDays.count - 1
+                return !live && storedSet.contains(d) && fs.contains { p in
+                    crossPlan[p.eff.key] != nil || lagKeys.contains(p.eff.key) || cache[d + "|" + p.eff.key] == nil }
+            }.map(\.element)
+            let pre = HistoryPrefetch(loadDays, to: current, ahead: 4)
+            let loadAt = Dictionary(loadDays.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
             for (k, d) in evalDays.enumerated() {
                 if Task.isCancelled { break }
                 let isLive = d == liveKey && k == evalDays.count - 1
@@ -272,9 +280,12 @@ struct FFormula: Identifiable, Hashable {
                     var table: SheetTable?
                     if isLive { table = current }
                     else if hasSheet {
-                        table = await Task.detached(priority: .userInitiated) {
-                            HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) }
-                        }.value
+                        if let j = loadAt[d] { table = await pre.table(j) }
+                        else {
+                            table = await Task.detached(priority: .userInitiated) {
+                                HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) }
+                            }.value
+                        }
                     } else { table = current }       // NSE-only day: today's list of stocks, delivery columns as of that day
                     if !isLive, let tt = table {
                         let need = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter { ScreenerViewModel.isDeliveryColumn($0) }) }

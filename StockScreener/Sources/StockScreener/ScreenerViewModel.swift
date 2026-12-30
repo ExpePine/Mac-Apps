@@ -716,24 +716,58 @@ final class ScreenerViewModel: ObservableObject {
         guard !idx.isEmpty else { return t }
         let f = PriceT3.fast, s = PriceT3.slow, fm = PriceT3.fastM, sm = PriceT3.slowM
         let needM = idx.contains { ["T3_FAST_M", "T3_SLOW_M", "T3FM", "T3SM"].contains($0.0) }
-        let rows = t.rows.map { row -> SheetRow in
+        // T3 only looks back (EMAs), so each stock's daily T3 over its whole history is worked out ONCE and any
+        // day is a lookup — it was re-worked from a copied price history for every stock on every day counted
+        let sig = "\(f)|\(s)|\(priceBook.fetchedAt.timeIntervalSince1970)|\(priceBook.series.count)"
+        if T3Full.sig != sig { T3Full.sig = sig; T3Full.map = [:] }
+        let syms = t.rows.map { $0.text(label).trimmingCharacters(in: .whitespaces).uppercased() }
+        let missing = Array(Set(syms.filter { T3Full.map[$0] == nil }))
+        if !missing.isEmpty {
+            let book = priceBook
+            let built = Par.map(missing.count) { j -> T3Full.Entry? in
+                guard let p = book.series(for: missing[j]) else { return nil }
+                return T3Full.Entry(fast: T3Def(length: max(1, f.length), factor: f.factor, useQty: false).t3(f.series(p)),
+                                    slow: T3Def(length: max(1, s.length), factor: s.factor, useQty: false).t3(s.series(p)))
+            }
+            for (j, e) in built.enumerated() { T3Full.map[missing[j]] = e ?? T3Full.Entry(fast: [], slow: []) }
+        }
+        let book = priceBook
+        let out = Par.map(t.rows.count) { ri -> SheetRow in
+            let row = t.rows[ri]
             var cells = row.cells, nums = row.numbers
-            guard let full = priceBook.series(for: row.text(label)), let i = full.index(onOrBefore: day) else {
+            guard let full = book.series(for: row.text(label)), let i = full.index(onOrBefore: day) else {
                 for (_, k) in idx where k < cells.count { cells[k] = ""; nums[k] = nil }
                 return SheetRow(id: row.id, cells: cells, numbers: nums)
             }
-            let cut = PriceSeries(days: Array(full.days[...i]), closes: Array(full.closes[...i]),
-                                  opens: full.opens.map { Array($0[...min(i, $0.count - 1)]) },
-                                  highs: full.highs.map { Array($0[...min(i, $0.count - 1)]) },
-                                  lows: full.lows.map { Array($0[...min(i, $0.count - 1)]) })
-            let m = needM ? cut.monthly() : nil
+            let e = T3Full.peek(syms[ri])
+            func at(_ a: [Double?]) -> (value: Double?, rising: Int?) {
+                guard i < a.count, let now = a[i] else { return (nil, nil) }
+                guard i >= 1, let prev = a[i - 1] else { return (now, nil) }
+                return (now, now > prev ? 1 : 0)
+            }
+            // monthly bars as of that day: the finished months, then this month so far (as monthly() of the cut)
+            var m: PriceSeries?
+            if needM {
+                var k = i
+                while k > 0 && full.days[k - 1].prefix(7) == full.days[i].prefix(7) { k -= 1 }
+                let before = PriceSeries(days: Array(full.days[..<k]), closes: Array(full.closes[..<k]),
+                                         opens: full.opens.map { Array($0.prefix(k)) }, highs: full.highs.map { Array($0.prefix(k)) },
+                                         lows: full.lows.map { Array($0.prefix(k)) }).monthly()
+                let cur = PriceSeries(days: Array(full.days[k...i]), closes: Array(full.closes[k...i]),
+                                      opens: full.opens.map { Array($0[min(k, $0.count)..<min(i + 1, $0.count)]) },
+                                      highs: full.highs.map { Array($0[min(k, $0.count)..<min(i + 1, $0.count)]) },
+                                      lows: full.lows.map { Array($0[min(k, $0.count)..<min(i + 1, $0.count)]) }).monthly()
+                m = PriceSeries(days: before.days + cur.days, closes: before.closes + cur.closes,
+                                opens: (before.opens ?? []) + (cur.opens ?? []), highs: (before.highs ?? []) + (cur.highs ?? []),
+                                lows: (before.lows ?? []) + (cur.lows ?? []))
+            }
             for (n, k) in idx where k < cells.count {
                 var v: Double?
                 switch n {
-                case "T3_FAST": v = f.valueAndRising(cut, on: day).value
-                case "T3_SLOW": v = s.valueAndRising(cut, on: day).value
-                case "T3F": v = f.valueAndRising(cut, on: day).rising.map(Double.init)
-                case "T3S": v = s.valueAndRising(cut, on: day).rising.map(Double.init)
+                case "T3_FAST": v = e.map { at($0.fast).value } ?? f.valueAndRising(full, on: day).value
+                case "T3_SLOW": v = e.map { at($0.slow).value } ?? s.valueAndRising(full, on: day).value
+                case "T3F": v = (e.map { at($0.fast).rising } ?? f.valueAndRising(full, on: day).rising).map(Double.init)
+                case "T3S": v = (e.map { at($0.slow).rising } ?? s.valueAndRising(full, on: day).rising).map(Double.init)
                 case "T3_FAST_M": v = m.flatMap { fm.valueAndRising($0, on: day).value }
                 case "T3_SLOW_M": v = m.flatMap { sm.valueAndRising($0, on: day).value }
                 case "T3FM": v = m.flatMap { fm.valueAndRising($0, on: day).rising.map(Double.init) }
@@ -745,7 +779,7 @@ final class ScreenerViewModel: ObservableObject {
             }
             return SheetRow(id: row.id, cells: cells, numbers: nums)
         }
-        return SheetTable(headers: t.headers, rows: rows, originalHeaders: t.originalHeaders)
+        return SheetTable(headers: t.headers, rows: out.enumerated().map { $0.element ?? t.rows[$0.offset] }, originalHeaders: t.originalHeaders)
     }
 
     /// SHAPE: the close as a tiny text sparkline (▁▂▃▅▇), daily / weekly / monthly — its number is the % change
@@ -1219,4 +1253,13 @@ final class ScreenerViewModel: ObservableObject {
 @MainActor enum T3Memo {
     static var sig = ""
     static var rows: [String: (cells: [String], numbers: [Double?])] = [:]
+}
+
+/// Each stock's daily T3 fast / slow over its whole price history (withPriceT3Values). Filled on the main
+/// thread; worker threads only read it while the main thread waits for them.
+enum T3Full {
+    struct Entry { let fast: [Double?]; let slow: [Double?] }
+    static var sig = ""
+    static var map: [String: Entry] = [:]
+    static func peek(_ k: String) -> Entry? { let e = map[k]; return (e?.fast.isEmpty ?? true) ? nil : e }
 }
