@@ -762,6 +762,13 @@ struct FormulaDaysView: View {
         if f.alertID != nil { return "\(f.name)\n\nThe F alert is deleted too, so it stops notifying. This can't be undone." }
         return "\(f.name)\n\nIt comes from a note (\(f.source)). The note stays; the row is hidden here — bring it back with “Show hidden rows”."
     }
+    /// A copy in My formulas ("<name> copy"), counted straight away.
+    private func duplicate(_ f: FFormula) {
+        guard let q = f.quick else { return }
+        c.mine.append(.init(name: f.name.isEmpty ? "" : f.name + " copy", quick: q))
+        recount()
+    }
+
     private func delete(_ f: FFormula) {
         if let id = f.mineID { c.mine.removeAll { $0.id == id } }
         else if let aid = f.alertID { vm.settings.buyTriggers.removeAll { $0.id == aid } }
@@ -870,9 +877,7 @@ struct FormulaDaysView: View {
                         .contextMenu {
                             Button("Edit…") { editing = f }
                             Button("Analyse max gainers → suggest a better formula…") { analysing = f }
-                            Button("Duplicate as my formula") {
-                                c.mine.append(.init(name: "", quick: f.quick ?? f.name)); recount()
-                            }.disabled(f.quick == nil)
+                            Button("Duplicate") { duplicate(f) }.disabled(f.quick == nil)
                             Button(f.mineID != nil || f.alertID != nil ? "Delete…" : "Remove from list…", role: .destructive) { deleting = f }
                             Button(c.hidden.contains(f.key) ? "Show this row" : "Hide this row") {
                                 if c.hidden.contains(f.key) { c.hidden.remove(f.key) } else { c.hidden.insert(f.key) }
@@ -886,6 +891,9 @@ struct FormulaDaysView: View {
                                 Button { editing = f } label: { Image(systemName: "pencil") }
                                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                                     .help("Edit this formula (right-click for more)")
+                                Button { duplicate(f) } label: { Image(systemName: "plus.square.on.square") }
+                                    .buttonStyle(.borderless).foregroundStyle(.secondary).disabled(f.quick == nil)
+                                    .help(f.quick == nil ? "This one has no F text to copy" : "Duplicate: a copy in My formulas, to change without losing this one")
                                 Button { deleting = f } label: { Image(systemName: "trash") }
                                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                                     .help(f.mineID != nil ? "Delete this formula" : (f.alertID != nil ? "Delete this F alert" : "Remove this formula from the list (the note it comes from stays)"))
