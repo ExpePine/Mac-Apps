@@ -1,0 +1,173 @@
+import SwiftUI
+
+/// SLOPE_<COL>_<N>: linear-regression slope (best-fit line's rise per day, like TradingView's linreg slope) of a
+/// delivery / app column over its last N days. Shown in the delivery chart's legend ("Slopes") and as Filter columns.
+struct SlopeDef: Codable, Hashable, Identifiable {
+    var column: String
+    var n: Int
+    var id: String { name }
+    var name: String { "SLOPE_\(column)_\(n)" }
+
+    static let key = "slopes.defs"
+    static var all: [SlopeDef] {
+        get { (UserDefaults.standard.data(forKey: key)).flatMap { try? JSONDecoder().decode([SlopeDef].self, from: $0) } ?? [] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
+    }
+
+    /// Least-squares slope of y against 0, 1, … (nil if any value is missing).
+    static func slope(_ y: ArraySlice<Double?>) -> Double? {
+        let n = Double(y.count)
+        guard y.count >= 2 else { return nil }
+        var sx = 0.0, sy = 0.0, sxy = 0.0, sxx = 0.0
+        for (i, v) in y.enumerated() {
+            guard let v, v.isFinite else { return nil }
+            let x = Double(i)
+            sx += x; sy += v; sxy += x * v; sxx += x * x
+        }
+        let den = n * sxx - sx * sx
+        return den == 0 ? nil : (n * sxy - sx * sy) / den
+    }
+
+    /// The columns slopes can use: the delivery / app columns (they exist on every NSE day).
+    static var choices: [String] { ScreenerViewModel.deliveryColumnNames.filter { $0 != "t3Color" && $0 != "STREAK" } }
+
+    /// For one stock: legend text per day ("DELSMA 10: +0.42 · JMP 22: −1.10"), the last `window` days of its chart.
+    static func legend(_ s: DeliverySeries, window: Int = 400) -> [String: String] {
+        let defs = all
+        guard !defs.isEmpty, !s.days.isEmpty else { return [:] }
+        let cols = Array(Set(defs.map(\.column)))
+        let maxN = defs.map(\.n).max() ?? 2
+        let from = max(0, s.days.count - window - maxN)
+        let idx = Array(from..<s.days.count)
+        let vals = Par.map(idx.count) { j -> [Double?] in                          // each day's columns, 6 threads
+            let c = DeliveryColumns.of(s, latestDay: s.days[idx[j]], extras: true)
+            return cols.map { c.value($0) }
+        }
+        var out: [String: String] = [:]
+        for j in idx.indices where j >= maxN - 1 {
+            var parts: [String] = []
+            for d in defs {
+                guard let ci = cols.firstIndex(of: d.column), j - d.n + 1 >= 0 else { continue }
+                let ys = (j - d.n + 1...j).map { vals[$0]?[ci] ?? nil }
+                if let v = slope(ys[...]) { parts.append(String(format: "%@ %d: %+.3g", d.column, d.n, v)) }
+            }
+            if !parts.isEmpty { out[s.days[idx[j]]] = parts.joined(separator: " · ") }
+        }
+        return out
+    }
+}
+
+/// The values the SLOPE_ Filter columns need: each of the last N days' columns for every stock, worked out in
+/// the background (2 cores) and kept — past days don't change until the NSE data is rebuilt.
+@MainActor final class SlopeHistory: ObservableObject {
+    static let shared = SlopeHistory()
+    @Published private(set) var busy = false
+    private var key = ""
+    private var days: [String: [String: [Double?]]] = [:]       // day → symbol → values (in `cols` order)
+    private var cols: [String] = []
+    weak var vm: ScreenerViewModel?
+
+    /// Slope values for every stock, or nil while they are being worked out (a rebuild follows).
+    func values(_ defs: [SlopeDef]) -> [String: [String: Double]]? {
+        let b = DeliveryCenter.shared.book
+        guard !defs.isEmpty, !b.days.isEmpty else { return [:] }
+        let wantCols = Array(Set(defs.map(\.column))).sorted()
+        let maxN = defs.map(\.n).max() ?? 2
+        let last = Array(b.days.suffix(maxN))
+        let k = "\(b.days.first ?? "")|\(b.days.last ?? "")|\(DeliveryCenter.shared.revision)|" + wantCols.joined(separator: ",")
+        if k != key { key = k; cols = wantCols; days = days.filter { last.contains($0.key) && cols == wantCols } }
+        let missing = last.filter { days[$0] == nil }
+        if !missing.isEmpty { fill(missing, key: k); return nil }
+        var out: [String: [String: Double]] = [:]
+        let syms = Set(days[last.last!]?.keys.map { $0 } ?? [])
+        for sym in syms {
+            for d in defs {
+                guard let ci = cols.firstIndex(of: d.column), last.count >= d.n else { continue }
+                let ys = last.suffix(d.n).map { days[$0]?[sym]?[ci] ?? nil }
+                if let v = SlopeDef.slope(ys[...]) { out[sym, default: [:]][d.name] = v }
+            }
+        }
+        return out
+    }
+
+    private func fill(_ missing: [String], key k: String) {
+        guard !busy else { return }
+        busy = true
+        let b = DeliveryCenter.shared.book, cs = cols
+        Task {
+            for d in missing {
+                let m = await Task.detached(priority: .utility) { () -> [String: [Double?]] in
+                    DeliveryColumns.all(b, asOf: d, extras: true, who: "Slopes", background: true).mapValues { c in cs.map { c.value($0) } }
+                }.value
+                guard key == k else { break }
+                days[d] = m
+            }
+            busy = false
+            MemoryRelief.giveBack()
+            if key == k { vm?.scheduleTableRebuild() }
+        }
+    }
+}
+
+/// Add / remove slopes (Tools ▸ Slopes, and the ⌇ button in the delivery chart's legend settings).
+struct SlopesView: View {
+    @EnvironmentObject var vm: ScreenerViewModel
+    @State private var defs = SlopeDef.all
+    @State private var col = "DELSMA"
+    @State private var n = 10
+    @ObservedObject private var hist = SlopeHistory.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Slopes").font(.title2.bold())
+            Text("Linear-regression slope (best-fit line's rise per day) of a delivery / app column over its last N days. Each one becomes a Filter column SLOPE_<column>_<N> and a line in the delivery chart's legend (“Slopes”).")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Picker("Column", selection: $col) { ForEach(SlopeDef.choices, id: \.self) { Text($0).tag($0) } }.frame(width: 260)
+                Stepper("N = \(n) days", value: $n, in: 3...100).frame(width: 150)
+                Button("Add") {
+                    let d = SlopeDef(column: col, n: n)
+                    guard !defs.contains(d) else { return }
+                    defs.append(d); save(added: d)
+                }
+            }
+            List {
+                ForEach(defs) { d in
+                    HStack {
+                        Text(d.name).font(.body.monospaced())
+                        Spacer()
+                        Button { defs.removeAll { $0 == d }; save(added: nil) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            if hist.busy { HStack { ProgressView().controlSize(.small); Text("Working out the last days for the Filter columns…").font(.caption) } }
+            Text("Past days in Formula counts: not counted yet for slopes (only today's value). The chart legend shows every day.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(16).frame(minWidth: 520, minHeight: 380)
+    }
+
+    private func save(added: SlopeDef?) {
+        SlopeDef.all = defs
+        if let a = added, !vm.settings.filterColumns.isEmpty, !vm.settings.filterColumns.contains(a.name) { vm.settings.filterColumns.append(a.name) }
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: "chart.styleRev") + 1, forKey: "chart.styleRev")   // charts redraw
+        vm.scheduleTableRebuild()
+    }
+}
+
+extension ScreenerViewModel {
+    /// SLOPE_ columns (see SlopeDef). Empty while the background pass fills the last days.
+    func withSlopeColumns(_ t: SheetTable) -> SheetTable {
+        let defs = SlopeDef.all
+        guard !defs.isEmpty, let label = t.index(of: settings.labelColumn) ?? (t.headers.isEmpty ? nil : 0) else { return t }
+        SlopeHistory.shared.vm = self
+        let v = SlopeHistory.shared.values(defs) ?? [:]
+        let names = defs.map(\.name)
+        let rows = t.rows.map { r -> SheetRow in
+            let m = v[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()]
+            let xs = names.map { m?[$0] }
+            return SheetRow(id: r.id, cells: r.cells + xs.map { $0.map { String(format: "%.4g", $0) } ?? "" }, numbers: r.numbers + xs)
+        }
+        return SheetTable(headers: t.headers + names, rows: rows, originalHeaders: t.originalHeaders + names)
+    }
+}

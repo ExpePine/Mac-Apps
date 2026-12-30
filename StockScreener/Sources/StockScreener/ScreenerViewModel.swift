@@ -918,7 +918,7 @@ final class ScreenerViewModel: ObservableObject {
         let t1 = P.measure("Table · delivery columns") { withDeliveryColumns(t0) }
         let t2 = P.measure("Table · Pine columns") { withPineColumns(t1) }
         let t3 = P.measure("Table · intraday columns") { withIntradayColumns(t2) }
-        let t4 = P.measure("Table · price T3 columns") { withShapeColumn(withPriceT3Columns(t3)) }
+        let t4 = P.measure("Table · price T3 columns") { withSlopeColumns(withShapeColumn(withPriceT3Columns(t3))) }
         let t5 = P.measure("Table · earnings columns") { withEarningsColumns(t4) }
         let base = P.measure("Table · scores") { withScores(t5) }
         let newTable = P.measure("Table · weights") { withWeights(base) }

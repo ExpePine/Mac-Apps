@@ -59,6 +59,7 @@ enum AppWindows {
         ]),
         AppWindowGroup(name: "Delivery", icon: "shippingbox", windows: [
             AppWindow(title: "Delivery Analysis", id: "delivery", icon: "shippingbox", shortcut: "⌥⌘D", note: "NSE delivery highs"),
+            AppWindow(title: "Slopes", id: "slopes", icon: "chart.line.uptrend.xyaxis", shortcut: "", note: "linear-regression slope of a column over N days"),
             AppWindow(title: "Event Scan", id: "eventscan", icon: "scope", shortcut: "⌥⌘L", note: "days since a condition"),
         ]),
         AppWindowGroup(name: "Performance", icon: "chart.line.uptrend.xyaxis", windows: [

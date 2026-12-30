@@ -234,6 +234,9 @@ struct StockScreenerApp: App {
         }
         .keyboardShortcut("f", modifiers: [.command, .option])
 
+        Window("Slopes", id: "slopes") {
+            SlopesView().environmentObject(vm)
+        }
         Window("Organise menu", id: "menuorg") {
             MenuOrganizerView()
         }
