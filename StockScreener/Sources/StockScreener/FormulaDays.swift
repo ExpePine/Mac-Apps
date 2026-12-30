@@ -47,6 +47,8 @@ struct FFormula: Identifiable, Hashable {
         guard let q = quick, q.lowercased().contains("crosses") else { return [] }
         return QuickF.parts(q).compactMap { p in CustomMarks.cross(p).map { (p, $0.cond, $0.dir) } }
     }
+    /// PRO: the steps of "1 THEN 2 THEN (3 + 4)" (empty when it isn't a sequence).
+    var steps: [String] { quick.map(QuickF.steps).flatMap { $0.count > 1 ? $0 : nil } ?? [] }
     private var crossTag: String { let c = crosses; return c.isEmpty ? "" : " ⟨" + c.map(\.part).joined(separator: " · ") + "⟩" }
     static func == (a: FFormula, b: FFormula) -> Bool { a.key == b.key }
     func hash(into h: inout Hasher) { h.combine(key) }
@@ -222,6 +224,18 @@ struct FFormula: Identifiable, Hashable {
         alsoSkippedBefore = skipsAlso && shown.contains(where: { !storedSet.contains($0) }) ? storedAll.first : nil
         // "just became true" formulas also need the day before the first one shown
         let anyCross = fs.contains { !$0.orig.crosses.isEmpty }
+        // PRO sequences: each step evaluated on its own every day; a stock counts on the day the last step comes true
+        // with every step after the one before it within `gap` trading days (same day allowed)
+        let gap = FProSettings.gap
+        var seqPlan: [String: [FFormula]] = [:]
+        for p in fs where !p.orig.steps.isEmpty {
+            let gs = p.orig.steps.compactMap { st in Self.group(st, vm: vm).map { FFormula(name: st, source: "", group: $0) } }
+            if gs.count == p.orig.steps.count {
+                var g2 = gs; g2[g2.count - 1] = effective(g2[g2.count - 1])      // Also require: on the last step
+                seqPlan[p.eff.key] = g2
+            }
+        }
+        let seqLook = seqPlan.values.map { gap * ($0.count - 1) }.max() ?? 0
         let before0: [String] = !Self.forward && (fs.contains { $0.orig.fresh } || UserDefaults.standard.bool(forKey: "fmarks.fresh"))
             ? Array(axisAll.dropLast(shown.count).suffix(Self.freshLookback))
             : anyCross ? Array(axisAll.dropLast(shown.count).suffix(1)) : []
@@ -234,7 +248,8 @@ struct FFormula: Identifiable, Hashable {
             for x in l where !lagSpecs.contains(where: { $0.base == x.base && $0.n == x.n }) { lagSpecs.append(x) }
         }
         let maxLag = lagSpecs.map(\.n).max() ?? 0
-        let before = maxLag > before0.count ? Array(axisAll.dropLast(shown.count).suffix(maxLag)) : before0
+        let before1 = maxLag > before0.count ? Array(axisAll.dropLast(shown.count).suffix(maxLag)) : before0
+        let before = seqLook > before1.count ? Array(axisAll.dropLast(shown.count).suffix(seqLook)) : before1
         // crossing formulas: the non-cross parts (+ Also require) and each "A > B", tracked from day to day
         var crossPlan: [String: (plain: FFormula, conds: [(FFormula, Int)])] = [:]
         for p in fs where !p.orig.crosses.isEmpty {
@@ -253,13 +268,14 @@ struct FFormula: Identifiable, Hashable {
             await loadCache()
             var result: [String: [String: [String]?]] = [:]
             var prevCross: [String: [Set<String>]] = [:]     // each crossing formula's "A > B" sets on the day before
+            var seqAt: [String: [[String: Int]]] = [:]       // PRO: formula → step → stock → last day index that step was reached
             var lagHist: [String: [String: [String: (String, Double?)]]] = [:]   // day → stock → column → value (for A[n])
             let current = vm.table
             // saved sheets of the days that still need counting load ahead on other cores while a day is counted
             let loadDays = evalDays.enumerated().filter { k, d in
                 let live = d == liveKey && k == evalDays.count - 1
                 return !live && storedSet.contains(d) && fs.contains { p in
-                    crossPlan[p.eff.key] != nil || lagKeys.contains(p.eff.key) || cache[d + "|" + p.eff.key] == nil }
+                    crossPlan[p.eff.key] != nil || seqPlan[p.eff.key] != nil || lagKeys.contains(p.eff.key) || cache[d + "|" + p.eff.key] == nil }
             }.map(\.element)
             let pre = HistoryPrefetch(loadDays, to: current, ahead: 4)
             let loadAt = Dictionary(loadDays.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
@@ -268,7 +284,7 @@ struct FFormula: Identifiable, Hashable {
                 let isLive = d == liveKey && k == evalDays.count - 1
                 let hasSheet = isLive || storedSet.contains(d)
                 let todo = fs.filter { p in
-                    if !isLive, crossPlan[p.eff.key] == nil, !lagKeys.contains(p.eff.key), let c = cache[d + "|" + p.eff.key] { result[p.orig.key, default: [:]][d] = .some(c); return false }
+                    if !isLive, crossPlan[p.eff.key] == nil, seqPlan[p.eff.key] == nil, !lagKeys.contains(p.eff.key), let c = cache[d + "|" + p.eff.key] { result[p.orig.key, default: [:]][d] = .some(c); return false }
                     if !hasSheet && !delOnly.contains(p.eff.key) {                                 // needs a stored sheet
                         result[p.orig.key, default: [:]][d] = .some(nil)
                         why[d + "|" + p.orig.key] = "No saved sheet on \(d), and this formula reads sheet columns: " + (usedCols[p.eff.key] ?? []).filter { !ScreenerViewModel.isDeliveryColumn($0) && !ScreenerViewModel.priceT3Names.contains($0) && !SlopeDef.isSlope($0) }.sorted().joined(separator: ", ")
@@ -306,6 +322,22 @@ struct FFormula: Identifiable, Hashable {
                     }
                     for p in todo {
                         guard let t = table else { result[p.orig.key, default: [:]][d] = .some(nil); continue }
+                        if let steps = seqPlan[p.eff.key] {
+                            var at = seqAt[p.eff.key] ?? Array(repeating: [:], count: steps.count)
+                            var done: [String] = []
+                            for (si, sf) in steps.enumerated() {
+                                let hit = Self.evaluate(sf, table: t, label: label) ?? []
+                                for sym in hit {
+                                    if si == 0 { at[0][sym] = k; continue }
+                                    guard let prev = at[si - 1][sym], k - prev <= gap else { continue }   // step before, recent enough
+                                    at[si][sym] = k
+                                    if si == steps.count - 1 { done.append(sym) }
+                                }
+                            }
+                            seqAt[p.eff.key] = at
+                            result[p.orig.key, default: [:]][d] = .some(done.sorted())
+                            continue
+                        }
                         if let plan = crossPlan[p.eff.key] {
                             // nothing besides the crossing (no other parts, no Also require) → every stock
                             var keep = Set(Self.evaluate(plan.plain, table: t, label: label)
@@ -548,6 +580,7 @@ struct FormulaDaysView: View {
     @State private var leadMath: LeadMath?
     @State private var showBefore = false
     @State private var showCheckAll = false
+    @State private var showPro = false
     @State private var saveNote = ""
     @State private var askNote = false
     @State private var showSaved = false
@@ -686,6 +719,9 @@ struct FormulaDaysView: View {
                 }
                 .padding(12)
             }
+        Button("PRO ⛓") { showPro = true }
+            .help("Formula counts PRO: conditions in order — 1 then 2 then 3 then (4 and 5 and 6)")
+            .sheet(isPresented: $showPro) { FProBuilder(onSaved: { recount() }).environmentObject(vm) }
         Button("Check all") { showCheckAll = true }
             .disabled(c.running || fs.isEmpty)
             .help("Pool every formula's signals by date: on which dates they generally worked, and the hardest dates")
@@ -1341,4 +1377,68 @@ struct LookDirectionPicker: View {
         .help("Back: each day shows the stocks meeting the formula that day. Forward: start N days ago and walk forward — each stock is counted only on the first day it meets the formula (stocks already meeting it on the start day are on the first bar).")
         .onChange(of: forward) { _ in changed() }
     }
+}
+
+/// Formula counts PRO settings.
+enum FProSettings {
+    /// Most trading days allowed between one step and the next.
+    static var gap: Int {
+        get { let v = UserDefaults.standard.integer(forKey: "fpro.gap"); return v > 0 ? v : 10 }
+        set { UserDefaults.standard.set(newValue, forKey: "fpro.gap") }
+    }
+}
+
+/// Formula counts PRO: build "1 then 2 then 3 then (4 and 5 and 6)" — steps in order, each step one or more
+/// conditions that must hold together; saved as a row in My formulas.
+struct FProBuilder: View {
+    @EnvironmentObject var vm: ScreenerViewModel
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var c = FormulaDaysCenter.shared
+    @State private var name = ""
+    @State private var steps: [String] = ["", ""]
+    @State private var gap = FProSettings.gap
+    var onSaved: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Formula counts PRO — a sequence").font(.title3.bold())
+            Text("Step 1 comes true on a day, then step 2 (same day or later), then step 3 … each within the gap below. A stock is counted on the day the last step comes true. In a step, join conditions with + to need them together, e.g. DELSMA > 60 + JMP > 80.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField("Name (optional)", text: $name).textFieldStyle(.roundedBorder)
+            ForEach(steps.indices, id: \.self) { i in
+                HStack {
+                    Text("\(i + 1)").font(.headline.monospacedDigit()).frame(width: 22)
+                    TextField(i == 0 ? "first, e.g. LINE_STEPS > 5" : "then, e.g. DELSMA > 60 + JMP > 80", text: $steps[i])
+                        .textFieldStyle(.roundedBorder).font(.body.monospaced())
+                    Image(systemName: valid(steps[i]) ? "checkmark.circle" : "exclamationmark.triangle")
+                        .foregroundStyle(steps[i].isEmpty ? Color.secondary : valid(steps[i]) ? Color.green : Color.orange)
+                    Button { if i > 0 { steps.swapAt(i, i - 1) } } label: { Image(systemName: "arrow.up") }.disabled(i == 0)
+                    Button { if i < steps.count - 1 { steps.swapAt(i, i + 1) } } label: { Image(systemName: "arrow.down") }.disabled(i == steps.count - 1)
+                    Button { steps.remove(at: i) } label: { Image(systemName: "minus.circle") }.disabled(steps.count <= 2)
+                }.buttonStyle(.borderless)
+            }
+            Button { steps.append("") } label: { Label("Add a step", systemImage: "plus") }
+            Stepper("Most trading days between steps: \(gap)", value: $gap, in: 0...120)
+            Text(text.isEmpty ? " " : text).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Save to My formulas") {
+                    FProSettings.gap = gap
+                    c.mine.insert(.init(name: name, quick: text), at: 0)
+                    onSaved(); dismiss()
+                }.keyboardShortcut(.defaultAction)
+                .disabled(steps.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count < 2 || !steps.allSatisfy { $0.isEmpty || valid($0) })
+            }
+            Text("The gap is one setting for all PRO formulas. You can also type a sequence straight into any formula: A > 1 THEN B > 2 THEN (C > 3 + D < 4).")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(16).frame(width: 620)
+    }
+
+    private var text: String {
+        steps.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .map { s in QuickF.parts(s).count > 1 ? "(\(s))" : s }.joined(separator: " THEN ")
+    }
+    private func valid(_ s: String) -> Bool { (try? QuickF.formula(s, headers: vm.headers)) != nil }
 }

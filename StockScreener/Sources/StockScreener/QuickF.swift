@@ -15,7 +15,23 @@ enum QuickF {
     private static let ops = [">=", "<=", "!=", "<>", "==", "≥", "≤", "≠", ">", "<", "="]
 
     /// The AND-separated parts, trimmed: `+`, `,`, `;`, `&`, `&&` and the word `and` (any case, with spaces around).
+    /// PRO sequences: "A>1 THEN B>2 THEN (C>3 + D<4)" — the steps in order (outer brackets of a step dropped).
+    static func steps(_ s: String) -> [String] {
+        let xs = s.replacingOccurrences(of: #"\s+(?i:then)\s+|\s*(->|→)\s*"#, with: "\u{1}", options: .regularExpression)
+            .components(separatedBy: "\u{1}").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return xs.map { x in
+            guard x.hasPrefix("("), x.hasSuffix(")") else { return x }
+            var depth = 0                                   // only if the brackets wrap the whole step
+            for (i, ch) in x.enumerated() {
+                if ch == "(" { depth += 1 } else if ch == ")" { depth -= 1; if depth == 0 && i < x.count - 1 { return x } }
+            }
+            return String(x.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+        }
+    }
+
     static func parts(_ s: String) -> [String] {
+        let st = steps(s)
+        if st.count > 1 { return st.flatMap(parts) }      // a sequence: every step's parts (all of them, for parsing / columns)
         var t = s.replacingOccurrences(of: "&&", with: "+").replacingOccurrences(of: "&", with: "+").replacingOccurrences(of: ";", with: "+")
         t = t.replacingOccurrences(of: #"\s+(?i:and)\s+"#, with: " + ", options: .regularExpression)
         // split on + and , — but not inside brackets, so (A+B)>100 stays one part (sum of two columns)
