@@ -41,7 +41,7 @@ struct FFormula: Identifiable, Hashable {
     var titled: String { "\(label) · \(name)" }
     /// What the number is tied to: My formulas / F alerts keep their number when edited.
     var identity: String { mineID.map { "mine:" + $0.uuidString } ?? alertID.map { "alert:" + $0.uuidString } ?? "key:" + key }
-    var key: String { group.describe + (fresh ? " ⟨just became true⟩" : "") + crossTag }
+    var key: String { group.describe + (fresh ? " ⟨just became true⟩" : "") + crossTag + (steps.isEmpty ? "" : " ⟨" + steps.joined(separator: " THEN ") + "⟩") }
     /// "A crosses above B" parts of the F text (they compile as A > B; the crossing is worked out day by day).
     var crosses: [(part: String, cond: String, dir: Int)] {
         guard let q = quick, q.lowercased().contains("crosses") else { return [] }
