@@ -326,8 +326,6 @@ struct LWChartData: Encodable {
             let vol = mv.indices.map { j in j < s.per.count && s.per[j] > 0 ? mv[j] * 100 / s.per[j] : mv[j] }
             let volSm = DeliverySignal.avg(vol, DeliveryColumns.hiSma, ema: DeliveryMetric.signalIsEMA)  // VOLSMA = percentrank of this
             func put(_ k: String, _ e: Int, _ t: String) { d.trend["t:" + k, default: [:]][s.days[e]] = t }
-            let slopes = SlopeDef.legend(s, candles: candles)
-            if !slopes.isEmpty { d.trend["t:SLOPES"] = slopes }
             for e in gl.indices where e < s.days.count {
                 if e < jms.count, jms[e] > 0 {
                     let cp = e > 0 && e < s.close.count && s.close[e - 1] > 0 ? String(format: " · CP %.3f", s.close[e] / s.close[e - 1]) : ""
@@ -590,6 +588,12 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
         if data.period != "D" { data = data.collapsed(data.period) }
         let js = "window.setData(\(data.json))"
         if ready { view.evaluateJavaScript(js) { [weak self] r, e in self?.handle(r, e) } } else { pending = js }
+    }
+
+    /// Adds the Slopes legend line to the chart already shown (worked out after it, so the chart isn't held up).
+    func setSlopes(_ m: [String: String]) {
+        guard ready, let d = try? JSONSerialization.data(withJSONObject: m), let s = String(data: d, encoding: .utf8) else { return }
+        view.evaluateJavaScript("window.setSlopes(\(s))") { _, _ in }
     }
 
     private func handle(_ r: Any?, _ e: Error?) {
@@ -896,6 +900,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
         h.style.left=(W-50)+'px'; h.style.top=base+'px'; h.style.background='rgba(120,120,120,0.85)'; h.style.color='#fff'; el.appendChild(h); }
     }
     window.addEventListener('resize', function(){ requestAnimationFrame(drawPills); });
+    window.setSlopes=function(m){ if(last){ last.trend=last.trend||{}; last.trend['t:SLOPES']=m; } return 'ok'; };
     window.setData=function(d){
       try { return window._setData(d); }
       catch(e) {

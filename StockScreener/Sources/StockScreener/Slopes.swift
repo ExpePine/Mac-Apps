@@ -74,7 +74,7 @@ struct SlopeDef: Codable, Hashable, Identifiable {
         let maxN = defs.map(\.n).max() ?? 2
         let from = max(0, s.days.count - window - maxN)
         let idx = Array(from..<s.days.count)
-        let vals = Par.map(idx.count) { j -> [Double?] in                          // each day's columns, 6 threads
+        let vals = Par.map(idx.count, workers: 3) { j -> [Double?] in              // each day's columns, 3 threads
             let c = DeliveryColumns.of(s, latestDay: s.days[idx[j]], extras: true)
             return cols.map { c.value($0) }
         }

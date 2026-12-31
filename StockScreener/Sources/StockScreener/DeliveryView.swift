@@ -745,7 +745,7 @@ struct DeliveryMiniChart: View {
         let key = [sym, lower, period, "\(gen)", "\(dc.revision)", "\(news.revision)", "\(deals.revision)",
                    "\(vm.priceBook.series.count)", "\(CandleCache.shared.candles(sym)?.count ?? -1)", colorScheme == .dark ? "d" : "l"].joined(separator: "|")
         pushTask?.cancel()
-        if let m = Self.memo[key] { lw.show(m); centre(); return }
+        if let m = Self.memo[key] { lw.show(m); centre(); if let sm = Self.slopeMemo[key] { lw.setSlopes(sm) }; return }
         let prices = vm.priceBook.series(for: sym)
         let isC3 = lower == "chart3"
         let len = del2Len == 300 ? 300 : 100, full = self.full, range = self.range, dark = colorScheme == .dark
@@ -775,8 +775,18 @@ struct DeliveryMiniChart: View {
             while Self.memoOrder.count > 6 { Self.memo[Self.memoOrder.removeFirst()] = nil }
             lw.show(data)
             centre()
+            // Slopes legend line: after the chart is up, at low priority (it works out each day's columns)
+            if !isC3, period == "D", !SlopeDef.all.isEmpty {
+                if let m = Self.slopeMemo[key] { lw.setSlopes(m); return }
+                let m = await Task.detached(priority: .utility) { SlopeDef.legend(ser, candles: candles, window: 150) }.value
+                if Task.isCancelled || symbol.uppercased() != sym { return }
+                Self.slopeMemo[key] = m
+                if Self.slopeMemo.count > 12 { Self.slopeMemo = [key: m] }
+                lw.setSlopes(m)
+            }
         }
     }
+    @MainActor static var slopeMemo: [String: [String: String]] = [:]
 
     /// D / W / M for the TradingView chart now shown above (Chart 2 = monthly unless you change it).
     private var chartIndex: Int { min(forChart ?? vm.settings.chartLinkColumn, max(0, vm.chartCount - 1)) }
