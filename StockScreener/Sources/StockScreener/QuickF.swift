@@ -19,14 +19,21 @@ enum QuickF {
     static func steps(_ s: String) -> [String] {
         let xs = s.replacingOccurrences(of: #"\s+(?i:then)\s+|\s*(->|→)\s*"#, with: "\u{1}", options: .regularExpression)
             .components(separatedBy: "\u{1}").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return xs.map { x in
-            guard x.hasPrefix("("), x.hasSuffix(")") else { return x }
-            var depth = 0                                   // only if the brackets wrap the whole step
+        return xs.map(unwrap)
+    }
+
+    /// "((A>1 + B>2))" → "A>1 + B>2": drops brackets that wrap the whole text (any number of them).
+    static func unwrap(_ x0: String) -> String {
+        var x = x0.trimmingCharacters(in: .whitespaces)
+        while x.hasPrefix("("), x.hasSuffix(")") {
+            var depth = 0, wraps = true
             for (i, ch) in x.enumerated() {
-                if ch == "(" { depth += 1 } else if ch == ")" { depth -= 1; if depth == 0 && i < x.count - 1 { return x } }
+                if ch == "(" { depth += 1 } else if ch == ")" { depth -= 1; if depth == 0 && i < x.count - 1 { wraps = false; break } }
             }
-            return String(x.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            guard wraps else { break }
+            x = String(x.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
         }
+        return x
     }
 
     static func parts(_ s: String) -> [String] {

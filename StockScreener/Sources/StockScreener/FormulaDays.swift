@@ -325,16 +325,23 @@ struct FFormula: Identifiable, Hashable {
                         if let steps = seqPlan[p.eff.key] {
                             var at = seqAt[p.eff.key] ?? Array(repeating: [:], count: steps.count)
                             var done: [String] = []
+                            var note: [String] = []
                             for (si, sf) in steps.enumerated() {
-                                let hit = Self.evaluate(sf, table: t, label: label) ?? []
+                                let r = Self.evaluate(sf, table: t, label: label)
+                                if r == nil { note.append("step \(si + 1): " + Self.whyNil(sf, table: t)) }
+                                let hit = r ?? []
+                                var reached = 0
+                                defer { note.append("step \(si + 1) true for \(hit.count), reached in order by \(si == 0 ? hit.count : reached)") }
                                 for sym in hit {
                                     if si == 0 { at[0][sym] = k; continue }
                                     guard let prev = at[si - 1][sym], k - prev <= gap else { continue }   // step before, recent enough
                                     at[si][sym] = k
+                                    reached += 1
                                     if si == steps.count - 1 { done.append(sym) }
                                 }
                             }
                             seqAt[p.eff.key] = at
+                            why[d + "|" + p.orig.key] = "PRO on \(d) (gap \(gap) days): " + note.joined(separator: " · ")
                             result[p.orig.key, default: [:]][d] = .some(done.sorted())
                             continue
                         }
@@ -968,6 +975,7 @@ struct FormulaDaysView: View {
                                         .buttonStyle(.plain).font(.caption.monospacedDigit())
                                         .frame(width: 46, height: 26)
                                         .background(Color.green.opacity(syms.isEmpty ? 0 : 0.08 + 0.42 * Double(syms.count) / Double(maxV)))
+                                        .help(c.why[d + "|" + f.key] ?? "")
                                 } else if v != nil {
                                     Text("—").font(.caption).foregroundStyle(.tertiary).frame(width: 46, height: 26)
                                         .help(c.why[d + "|" + f.key] ?? "Not counted that day (counted before this version: press Recount to see why)")
