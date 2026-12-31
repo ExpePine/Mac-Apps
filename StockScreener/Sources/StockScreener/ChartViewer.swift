@@ -499,9 +499,14 @@ final class WebHolder: NSObject, ObservableObject, WKUIDelegate, WKNavigationDel
         let sel = NSSelectorFromString("_webProcessIdentifier")
         if v.responds(to: sel), let n = v.value(forKey: "_webProcessIdentifier") as? NSNumber, n.int32Value > 0,
            let u = Profiler.usage(n.int32Value) { mb = u.mb }
-        guard mb > 700 || loadsSinceFresh >= 25 else { return }
+        guard mb > 1000 || loadsSinceFresh >= 40 else { return }
         loadsSinceFresh = 0
-        views[account] = make(account)                   // the page view picks it up (same as a preloaded swap)
+        // the new page gets the old one's size before it loads: TradingView lays its chart out at load time and
+        // a page loaded at 0 × 0 stays blank (the charts-not-drawing bug)
+        let fresh = make(account)
+        let sz = v.bounds.size
+        fresh.frame = NSRect(origin: .zero, size: sz.width > 100 ? sz : CGSize(width: 1200, height: 700))
+        views[account] = fresh                            // the page view picks it up (same as a preloaded swap)
         Self.close(v)
         swaps += 1
     }
