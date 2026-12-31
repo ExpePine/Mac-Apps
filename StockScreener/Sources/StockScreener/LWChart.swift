@@ -326,7 +326,7 @@ struct LWChartData: Encodable {
             let vol = mv.indices.map { j in j < s.per.count && s.per[j] > 0 ? mv[j] * 100 / s.per[j] : mv[j] }
             let volSm = DeliverySignal.avg(vol, DeliveryColumns.hiSma, ema: DeliveryMetric.signalIsEMA)  // VOLSMA = percentrank of this
             func put(_ k: String, _ e: Int, _ t: String) { d.trend["t:" + k, default: [:]][s.days[e]] = t }
-            let slopes = SlopeDef.legend(s)
+            let slopes = SlopeDef.legend(s, candles: candles)
             if !slopes.isEmpty { d.trend["t:SLOPES"] = slopes }
             for e in gl.indices where e < s.days.count {
                 if e < jms.count, jms[e] > 0 {

@@ -30,13 +30,46 @@ struct SlopeDef: Codable, Hashable, Identifiable {
         return den == 0 ? nil : (n * sxy - sx * sy) / den
     }
 
-    /// The columns slopes can use: the delivery / app columns (they exist on every NSE day).
-    static var choices: [String] { ScreenerViewModel.deliveryColumnNames.filter { $0 != "t3Color" && $0 != "STREAK" } }
+    /// The columns slopes can use: daily OPEN / HIGH / LOW / CLOSE (Yahoo prices) and the delivery / app columns.
+    static let priceCols = ["OPEN", "HIGH", "LOW", "CLOSE"]
+    static var choices: [String] { priceCols + ScreenerViewModel.deliveryColumnNames.filter { $0 != "t3Color" && $0 != "STREAK" } }
+    var isPrice: Bool { Self.priceCols.contains(column) }
+
+    /// A price column's daily values (OPEN / HIGH / LOW fall back to CLOSE when Yahoo gave none).
+    static func priceValues(_ p: PriceSeries, _ col: String) -> [Double] {
+        switch col {
+        case "OPEN": return p.opens ?? p.closes
+        case "HIGH": return p.highs ?? p.closes
+        case "LOW": return p.lows ?? p.closes
+        default: return p.closes
+        }
+    }
+    /// Price slope for one stock as of `day` (the n trading days up to it).
+    func priceSlope(_ p: PriceSeries?, asOf day: String?) -> Double? {
+        guard let p, !p.days.isEmpty else { return nil }
+        let i = day.flatMap { p.index(onOrBefore: $0) } ?? (p.days.count - 1)
+        guard i - n + 1 >= 0 else { return nil }
+        let v = Self.priceValues(p, column)
+        guard i < v.count else { return nil }
+        return Self.slope(v[(i - n + 1)...i].map { Optional($0) }[...])
+    }
 
     /// For one stock: legend text per day ("DELSMA 10: +0.42 · JMP 22: −1.10"), the last `window` days of its chart.
-    static func legend(_ s: DeliverySeries, window: Int = 400) -> [String: String] {
-        let defs = all
-        guard !defs.isEmpty, !s.days.isEmpty else { return [:] }
+    static func legend(_ s: DeliverySeries, candles: [YahooClient.Candle] = [], window: Int = 400) -> [String: String] {
+        let all0 = all
+        var out: [String: String] = [:]
+        // OHLC slopes: straight from the chart's daily candles
+        let pdefs = all0.filter(\.isPrice)
+        if !pdefs.isEmpty, !candles.isEmpty {
+            let p = PriceSeries(days: candles.map(\.day), closes: candles.map(\.close), opens: candles.map(\.open),
+                                highs: candles.map(\.high), lows: candles.map(\.low))
+            for i in max(0, p.days.count - window)..<p.days.count {
+                let parts = pdefs.compactMap { d in d.priceSlope(p, asOf: p.days[i]).map { String(format: "%@ %d: %+.3g", d.column, d.n, $0) } }
+                if !parts.isEmpty { out[p.days[i]] = parts.joined(separator: " · ") }
+            }
+        }
+        let defs = all0.filter { !$0.isPrice }
+        guard !defs.isEmpty, !s.days.isEmpty else { return out }
         let cols = Array(Set(defs.map(\.column)))
         let maxN = defs.map(\.n).max() ?? 2
         let from = max(0, s.days.count - window - maxN)
@@ -45,7 +78,6 @@ struct SlopeDef: Codable, Hashable, Identifiable {
             let c = DeliveryColumns.of(s, latestDay: s.days[idx[j]], extras: true)
             return cols.map { c.value($0) }
         }
-        var out: [String: String] = [:]
         for j in idx.indices where j >= maxN - 1 {
             var parts: [String] = []
             for d in defs {
@@ -53,7 +85,10 @@ struct SlopeDef: Codable, Hashable, Identifiable {
                 let ys = (j - d.n + 1...j).map { vals[$0]?[ci] ?? nil }
                 if let v = slope(ys[...]) { parts.append(String(format: "%@ %d: %+.3g", d.column, d.n, v)) }
             }
-            if !parts.isEmpty { out[s.days[idx[j]]] = parts.joined(separator: " · ") }
+            if !parts.isEmpty {
+                let k = s.days[idx[j]]
+                out[k] = (out[k].map { $0 + " · " } ?? "") + parts.joined(separator: " · ")
+            }
         }
         return out
     }
@@ -105,9 +140,25 @@ struct SlopeDef: Codable, Hashable, Identifiable {
         }.value
     }
 
+    /// OHLC slopes for every stock in the price book, as of a day (nil = latest).
+    private func priceValues(_ defs: [SlopeDef], asOf d: String?) -> [String: [String: Double]] {
+        let p = defs.filter(\.isPrice)
+        guard !p.isEmpty, let book = vm?.priceBook else { return [:] }
+        var out: [String: [String: Double]] = [:]
+        for (sym, s) in book.series {
+            for x in p { if let v = x.priceSlope(s, asOf: d) { out[sym.uppercased(), default: [:]][x.name] = v } }
+        }
+        return out
+    }
+    private func merge(_ a: [String: [String: Double]], _ b: [String: [String: Double]]) -> [String: [String: Double]] {
+        a.merging(b) { x, y in x.merging(y) { u, _ in u } }
+    }
+
     /// Today's slope values for every stock, or nil while they are being worked out (a rebuild follows).
-    func values(_ defs: [SlopeDef]) -> [String: [String: Double]]? {
-        guard !defs.isEmpty, !DeliveryCenter.shared.book.days.isEmpty else { return [:] }
+    func values(_ defs0: [SlopeDef]) -> [String: [String: Double]]? {
+        let pv = priceValues(defs0, asOf: nil)
+        let defs = defs0.filter { !$0.isPrice }
+        guard !defs.isEmpty, !DeliveryCenter.shared.book.days.isEmpty else { return pv }
         prepare(defs)
         let w = window(defs, endingAt: nil)
         let missing = w.filter { days[$0] == nil }
@@ -122,14 +173,16 @@ struct SlopeDef: Codable, Hashable, Identifiable {
                     if key == k { vm?.scheduleTableRebuild() }
                 }
             }
-            return nil
+            return pv.isEmpty ? nil : pv
         }
-        return slopes(defs, window: w)
+        return merge(slopes(defs, window: w), pv)
     }
 
     /// Slope values as of a past day (Formula counts).
-    func values(_ defs: [SlopeDef], asOf d: String) async -> [String: [String: Double]] {
-        guard !defs.isEmpty else { return [:] }
+    func values(_ defs0: [SlopeDef], asOf d: String) async -> [String: [String: Double]] {
+        let pv = priceValues(defs0, asOf: d)
+        let defs = defs0.filter { !$0.isPrice }
+        guard !defs.isEmpty else { return pv }
         prepare(defs)
         let w = window(defs, endingAt: d)
         for x in w where days[x] == nil {
@@ -138,7 +191,7 @@ struct SlopeDef: Codable, Hashable, Identifiable {
             if key == k { days[x] = m }
         }
         if days.count > 400 { let keep = Set(w); days = days.filter { keep.contains($0.key) } }   // bounded
-        return slopes(defs, window: w)
+        return merge(slopes(defs, window: w), pv)
     }
 }
 
@@ -153,7 +206,7 @@ struct SlopesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Slopes").font(.title2.bold())
-            Text("Linear-regression slope (best-fit line's rise per day) of a delivery / app column over its last N days. Each one becomes a Filter column SLOPE_<column>_<N> and a line in the delivery chart's legend (“Slopes”).")
+            Text("Linear-regression slope (best-fit line's rise per day) of OPEN / HIGH / LOW / CLOSE or a delivery / app column over its last N days. Each one becomes a Filter column SLOPE_<column>_<N> and a line in the delivery chart's legend (“Slopes”).")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Picker("Column", selection: $col) { ForEach(SlopeDef.choices, id: \.self) { Text($0).tag($0) } }.frame(width: 260)
