@@ -38,7 +38,7 @@ import SwiftUI
             if d < today, let s = stored.last(where: { $0 <= d }) {
                 if let t = await Task.detached(priority: .userInitiated, operation: { HistoryStore.load(s).flatMap { ScreenerViewModel.align($0, to: current) } }).value { base = one(t) }
             }
-            return base.rows.isEmpty ? nil : vm.withDeliveryValues(base, asOf: d)
+            return base.rows.isEmpty ? nil : await vm.withDeliveryValuesAsync(base, asOf: d)
         }
         guard let t = await row(day), let r = t.rows.first else { return [:] }
         let prev = axis.lastIndex(of: day).flatMap { $0 > 0 ? axis[$0 - 1] : nil }

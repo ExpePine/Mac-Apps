@@ -171,7 +171,7 @@ import AppKit
                     k -= 1; steps += 1
                     let d = cal[k]
                     if storedDays.contains(d), let r = await row(on: d), !r.rows.isEmpty { base = r }
-                    let t = vm.withDeliveryValues(base, asOf: d)
+                    let t = await vm.withDeliveryValuesAsync(base, asOf: d)
                     let ok = FormulaDaysCenter.evaluate(f, table: t, label: label)?.isEmpty == false
                     if ok { origin = d; misses = 0 } else { misses += 1 }
                     if steps % 20 == 0 { await Task.yield() }

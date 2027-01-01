@@ -228,7 +228,7 @@ extension ScreenerViewModel {
                 let current = table
                 let t0 = await Task.detached(priority: .userInitiated) { HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) } }.value
                 guard var t = t0 else { truths.append(nil); continue }
-                if needsDelivery(a) { t = withDeliveryValues(t, asOf: d) }
+                if needsDelivery(a) { t = await withDeliveryValuesAsync(t, asOf: d) }
                 let s: Set<String>? = Self.blankColumns(a, t: t).isEmpty ? Self.holdsSet(a, t: t, label: label) : nil
                 Self.truthCache[key] = s
                 truths.append(s)

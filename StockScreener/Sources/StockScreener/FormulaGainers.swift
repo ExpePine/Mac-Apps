@@ -68,7 +68,7 @@ import SwiftUI
             var partial = false
             for (k, d) in days.enumerated() {
                 guard var t = await Task.detached(priority: .userInitiated, operation: { HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) } }).value else { continue }
-                t = vm.withDeliveryValues(t, asOf: d)
+                t = await vm.withDeliveryValuesAsync(t, asOf: d)
                 var issues: [String] = []
                 guard let p = FilterCompiler.compile(eff.group, table: t, issues: &issues) else { continue }
                 let numeric = t.headers.indices.filter { $0 != label }

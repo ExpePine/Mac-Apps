@@ -74,7 +74,7 @@ struct ChecksBand: View {
                 HistoryStore.load(stored).flatMap { ScreenerViewModel.align($0, to: current) }
             }.value
             guard let loaded else { asOf = "\(stored) not readable"; return }
-            t = vm.withDeliveryValues(one(loaded), asOf: d)
+            t = await vm.withDeliveryValuesAsync(one(loaded), asOf: d)
             asOf = d
         } else {
             t = one(current); asOf = today

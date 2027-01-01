@@ -101,7 +101,7 @@ struct TimeCheckView: View {
                         if let h = await Task.detached(priority: .userInitiated, operation: { HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) } }).value { t = h }
                     } else if !delOnly { note = " · no saved sheet that day: sheet columns are today's values" }
                 }
-                return delCols.isEmpty ? t : vm.withDeliveryValues(t, asOf: d, only: delCols)
+                return delCols.isEmpty ? t : await vm.withDeliveryValuesAsync(t, asOf: d, only: delCols)
             }
             let t = await table(day)
             do {

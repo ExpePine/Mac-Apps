@@ -171,6 +171,28 @@ extension ScreenerViewModel {
 
     /// The delivery columns as they were on `day` (C/DL2C = that day's close ÷ that day's DEL2C).
     /// `only`: just these columns (a formula's) are recalculated — the rest keep whatever the table had.
+    /// withDeliveryValues with its costly part (every stock's delivery columns for that day) done off the main
+    /// thread — for the studies that walk through many days (the screen stays responsive meanwhile).
+    func withDeliveryValuesAsync(_ t: SheetTable, asOf day: String, monthCols: Bool = true, only: Set<String>? = nil,
+                                 who: String = "", background: Bool = false) async -> SheetTable {
+        let dc = DeliveryCenter.shared
+        guard !dc.storedDays.isEmpty, let label = labelIndex else { return t }
+        let names = t.headers.filter { Self.isDeliveryColumn($0) && (only?.contains($0) ?? true) }
+            .map { $0.hasSuffix(" (NSE)") ? String($0.dropLast(6)) : $0 }
+        guard !names.isEmpty else { return t }
+        let extras = names.contains { ["STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"].contains($0) }
+        let book = dc.book
+        let syms = t.rows.map { $0.text(label).trimmingCharacters(in: .whitespaces).uppercased() }
+        let cols = await Task.detached(priority: background ? .utility : .userInitiated) { () -> [String: DeliveryColumns] in
+            if syms.count > 50 { return DeliveryColumns.all(book, asOf: day, extras: extras, who: who, background: background) }
+            var o: [String: DeliveryColumns] = [:]
+            let d = book.days.last(where: { $0 <= day }) ?? book.days.last ?? ""
+            for sym in syms { if let s = book.series[sym] { o[sym] = DeliveryColumns.of(s, latestDay: d, extras: extras) } }
+            return o
+        }.value
+        return withDeliveryValues(t, asOf: day, monthCols: monthCols, only: only, who: who, background: background, pre: cols)
+    }
+
     func withDeliveryValues(_ t: SheetTable, asOf day: String, monthCols: Bool = true, only: Set<String>? = nil,
                             who: String = "", background: Bool = false, pre: [String: DeliveryColumns]? = nil) -> SheetTable {
         let dc = DeliveryCenter.shared

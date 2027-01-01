@@ -135,7 +135,7 @@ struct PureCond: Codable, Identifiable, Equatable {
                         t = h
                     } else if sheetCols { return nil }
                 }
-                return delCols.isEmpty ? t : vm.withDeliveryValues(t, asOf: d, only: delCols, who: "Pure counts", background: true)
+                return delCols.isEmpty ? t : await vm.withDeliveryValuesAsync(t, asOf: d, only: delCols, who: "Pure counts", background: true)
             }
             @MainActor func set(_ f: String, _ t: SheetTable) -> Set<String> {
                 guard let p = try? Formula.compile(f, table: t).predicate else { return [] }

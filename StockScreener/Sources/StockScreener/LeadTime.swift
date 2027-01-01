@@ -57,7 +57,7 @@ import SwiftUI
             let pre = HistoryPrefetch(days, to: current)          // next days load on other cores meanwhile
             for (k, d) in days.enumerated() {
                 guard var t = await pre.table(k) else { continue }
-                t = vm.withDeliveryValues(t, asOf: d)
+                t = await vm.withDeliveryValuesAsync(t, asOf: d)
                 used += 1
                 let prevMap = prevRows
                 let ev = RuleEvaluator(rules: rules, features: rules.map(\.id), table: t) { r in prevMap[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()] }

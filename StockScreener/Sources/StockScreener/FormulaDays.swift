@@ -306,7 +306,7 @@ struct FFormula: Identifiable, Hashable {
                     } else { table = current }       // NSE-only day: today's list of stocks, delivery columns as of that day
                     if !isLive, let tt = table {
                         let need = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter { ScreenerViewModel.isDeliveryColumn($0) }) }
-                        if !need.isEmpty { table = vm.withDeliveryValues(tt, asOf: d, only: need, who: "Formula counts") }
+                        if !need.isEmpty { table = await vm.withDeliveryValuesAsync(tt, asOf: d, only: need, who: "Formula counts") }
                         // T3F / T3S / T3FM / T3SM … from prices as of that day (stored sheets don't have them)
                         let px = todo.reduce(into: Set<String>()) { acc, p in acc.formUnion((usedCols[p.eff.key] ?? []).filter { ScreenerViewModel.priceT3Names.contains($0) }) }
                         if !px.isEmpty, let t2 = table { table = vm.withPriceT3Values(t2, asOf: d, only: px) }

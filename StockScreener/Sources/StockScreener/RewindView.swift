@@ -34,7 +34,7 @@ struct Rewind {
                              numbers: r.numbers.enumerated().map { $0.offset == label ? $0.element : nil })
                 }, originalHeaders: t.originalHeaders)
             }
-            if !del.isEmpty { t = vm.withDeliveryValues(t, asOf: d, only: del) }
+            if !del.isEmpty { t = await vm.withDeliveryValuesAsync(t, asOf: d, only: del) }
             if !px.isEmpty { t = vm.withPriceT3Values(t, asOf: d, only: px) }
             guard let row = t.rows.first else { continue }
             var close: Double?, chg: Double?
@@ -73,7 +73,7 @@ extension Rewind {
         let want = vm.settings.filterColumns.filter { current.index(of: $0) != nil }
         let del = Set(want.filter { ScreenerViewModel.isDeliveryColumn($0) })
         let px = Set(want.filter { ScreenerViewModel.priceT3Names.contains($0) })
-        if !del.isEmpty { t = vm.withDeliveryValues(t, asOf: d, only: del, who: "Gainer pages") }
+        if !del.isEmpty { t = await vm.withDeliveryValuesAsync(t, asOf: d, only: del, who: "Gainer pages") }
         if !px.isEmpty { t = vm.withPriceT3Values(t, asOf: d, only: px) }
         var out: [String: SheetRow] = [:]
         for r in t.rows { out[r.text(label).trimmingCharacters(in: .whitespaces).uppercased()] = r }

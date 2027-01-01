@@ -148,7 +148,7 @@ struct DaysSinceRule: Codable, Equatable {
             if Task.isCancelled { return [:] }
             var t: SheetTable? = nil
             if k == 0 { t = current }
-            else if delivery { t = vm.withDeliveryValues(current, asOf: d, only: [col]) }
+            else if delivery { t = await vm.withDeliveryValuesAsync(current, asOf: d, only: [col]) }
             else {
                 t = await Task.detached(priority: .userInitiated) {
                     HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) }
