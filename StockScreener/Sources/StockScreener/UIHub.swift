@@ -45,6 +45,7 @@ enum AppWindows {
             AppWindow(title: "Weights", id: "weights", icon: "scalemass", shortcut: "", note: "your and learned weights for colour rules"),
             AppWindow(title: "TC — Time check", id: "timecheck", icon: "clock.arrow.circlepath", shortcut: "", note: "which stocks met a condition on a past day: LINE_STEPS = 10 + HI_STEPS = 1 [2.12.2026] or [1] = 1 day ago"),
             AppWindow(title: "F Formula Counts", id: "fdays", icon: "chart.bar.doc.horizontal", shortcut: "", note: "stocks meeting each F formula, per day"),
+            AppWindow(title: "Timeback machine", id: "timeback", icon: "clock.arrow.circlepath", shortcut: "", note: "when a stock's conditions became true, in order — to PRO"),
             AppWindow(title: "F Combinations", id: "mbcombos", icon: "list.bullet.rectangle", shortcut: "⌥⌘F", note: "saved multibagger combinations"),
             AppWindow(title: "Sectors", id: "sectors", icon: "square.grid.3x3", shortcut: "⇧⌘0", note: "rotation and regimes"),
             AppWindow(title: "My Picks", id: "picks", icon: "star.square.on.square", shortcut: "⌥⌘P", note: "returns since picked"),
