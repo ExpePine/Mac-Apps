@@ -19,7 +19,8 @@ struct TimeBackView: View {
     @State private var playing = false
     @State private var sent: String?
     @StateObject private var lw = LWChartHolder()
-    @State private var showChart = true
+    @State private var showChart = false
+    @AppStorage("tb.speed") private var speed = 8.0          // seconds for the whole window
 
     private var conds: [String] { condsRaw.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
     static func letter(_ i: Int) -> String { i < 26 ? String(UnicodeScalar(65 + i)!) : "E\(i + 1)" }
@@ -45,7 +46,7 @@ struct TimeBackView: View {
             suggestions
             HStack {
                 Stepper("A sequence ends after \(epGap) quiet trading days (no event starting)", value: $epGap, in: 1...120).fixedSize()
-                Toggle("Delivery chart", isOn: $showChart).toggleStyle(.checkbox)
+                Toggle("Also the full delivery chart", isOn: $showChart).toggleStyle(.checkbox)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             if let sent { Text(sent).font(.caption).foregroundStyle(.green) }
@@ -56,7 +57,7 @@ struct TimeBackView: View {
         .task(id: "\(playing)|\(play)") {
             guard playing, let r = res else { return }
             guard play < r.days.count else { playing = false; return }
-            try? await Task.sleep(nanoseconds: 90_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(max(0.02, speed / Double(max(1, r.days.count))) * 1e9))
             if playing { withAnimation(.easeOut(duration: 0.15)) { play += 1 } }
         }
         .onChange(of: play) { p in
@@ -74,25 +75,25 @@ struct TimeBackView: View {
             Button { if play >= r.days.count { play = 0 }; playing.toggle() } label: { Label(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") }
             Slider(value: Binding(get: { Double(play) }, set: { playing = false; play = Int($0) }), in: 0...Double(max(1, r.days.count)), step: 1).frame(maxWidth: 360)
             Text(play > 0 && play <= r.days.count ? r.days[play - 1] : "—").font(.callout.monospacedDigit())
+            Picker("", selection: $speed) { Text("slow").tag(16.0); Text("normal").tag(8.0); Text("fast").tag(4.0) }.fixedSize()
             Spacer()
         }
-        // grid: a row per event, a cell per day; orange = the day the event began
+        // the chart plays through the days; each event pops up on the day it happened
+        TimeBackChart(r: r, play: play).frame(height: 300)
+        // the story so far, in the order things happened
+        let ons = r.onsets.filter { $0.day < play }
         ScrollView(.horizontal) {
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(r.conds.indices, id: \.self) { ci in
-                    HStack(spacing: 1) {
-                        Text("\(Self.letter(ci))  \(r.conds[ci])").font(.caption.monospaced()).lineLimit(1).frame(width: 220, alignment: .leading)
-                        ForEach(r.days.indices, id: \.self) { di in
-                            let on = di < play && (r.truth[ci][di] ?? false)
-                            let start = di < play && r.onset(ci, di)
-                            Rectangle().fill(on ? (start ? Color.orange : Color.green.opacity(0.75)) : (r.truth[ci][di] == nil ? Color.gray.opacity(0.08) : Color.gray.opacity(0.2)))
-                                .frame(width: 7, height: 16)
-                                .scaleEffect(start ? 1.35 : 1)
-                                .help("\(r.days[di]) · \(Self.letter(ci)) \(r.conds[ci]) · \(r.truth[ci][di].map { $0 ? "true" : "false" } ?? "no data")")
-                        }
+            HStack(spacing: 6) {
+                ForEach(Array(ons.enumerated()), id: \.offset) { i, o in
+                    if i > 0 { Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary) }
+                    HStack(spacing: 4) {
+                        Text(Self.letter(o.cond)).font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 5).background(Circle().fill(TimeBackChart.color(o.cond)))
+                        Text(r.conds[o.cond]).font(.caption.monospaced())
+                        Text(TimeBackChart.short(r.days[o.day])).font(.caption2).foregroundStyle(.secondary)
                     }
+                    .transition(.scale.combined(with: .opacity))
                 }
-            }.padding(.vertical, 4)
+            }.padding(.vertical, 2)
         }
         // the sequences: how things happened
         let seqs = r.sequences(gap: epGap)
@@ -198,6 +199,14 @@ enum TimeBack {
         let conds: [String]
         let days: [String]
         let truth: [[Bool?]]            // event × day (nil = couldn't be worked out that day)
+        var closes: [Double] = []
+        var qty: [Double] = []
+        /// Every start of every event, in day order (an event can start again later).
+        var onsets: [(cond: Int, day: Int)] {
+            var o: [(cond: Int, day: Int)] = []
+            for d in days.indices { for c in conds.indices where onset(c, d) { o.append((c, d)) } }
+            return o
+        }
         /// The event began that day: true, and not true the day before (the first day counts if true).
         func onset(_ c: Int, _ d: Int) -> Bool { truth[c][d] == true && (d == 0 || truth[c][d - 1] != true) }
         /// Every onset in day order, grouped into episodes: a new one starts after `gap` days with no onset.
@@ -272,6 +281,80 @@ enum TimeBack {
         let truth: [[Bool?]] = await Task.detached(priority: .userInitiated) {
             forms.map { f in tabs.map { t in t.flatMap { FormulaDaysCenter.evaluate(f, table: $0, label: label) }.map { !$0.isEmpty } } }
         }.value
-        return .success(Result(conds: conds, days: days, truth: truth))
+        return .success(Result(conds: conds, days: days, truth: truth, closes: idx.map { $0 < s.close.count ? s.close[$0] : 0 }, qty: idx.map { $0 < s.qty.count ? s.qty[$0] : 0 }))
+    }
+}
+
+
+/// The Timeback animation: the stock's close drawn day by day (delivery qty as faint bars), and each event
+/// appearing as a lettered pin on the day it happened — the newest one large, with its condition.
+struct TimeBackChart: View {
+    let r: TimeBack.Result
+    let play: Int
+    static let palette: [Color] = [.orange, .blue, .pink, .green, .purple, .yellow, .teal, .red, .mint, .indigo]
+    static func color(_ i: Int) -> Color { palette[i % palette.count] }
+    static func short(_ d: String) -> String {
+        let p = d.split(separator: "-"); guard p.count == 3, let m = Int(p[1]) else { return d }
+        let mm = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][max(0, min(11, m - 1))]
+        return "\(Int(p[2]) ?? 0) \(mm) \(p[0].suffix(2))"
+    }
+
+    var body: some View {
+        Canvas { ctx, size in
+            let n = r.days.count
+            guard n > 1, !r.closes.isEmpty else { return }
+            let top: CGFloat = 46, bottom: CGFloat = 22, left: CGFloat = 8, right: CGFloat = 60
+            let w = size.width - left - right, h = size.height - top - bottom
+            let lo = r.closes.min() ?? 0, hi = r.closes.max() ?? 1
+            func x(_ i: Int) -> CGFloat { left + w * CGFloat(i) / CGFloat(n - 1) }
+            func y(_ v: Double) -> CGFloat { top + h * CGFloat(1 - (v - lo) / max(1e-9, hi - lo)) }
+            let shown = max(1, min(n, play))
+            // month ticks
+            var lastM = ""
+            for i in 0..<n {
+                let m = String(r.days[i].prefix(7))
+                if m != lastM {
+                    lastM = m
+                    var p = Path(); p.move(to: CGPoint(x: x(i), y: top)); p.addLine(to: CGPoint(x: x(i), y: top + h))
+                    ctx.stroke(p, with: .color(.secondary.opacity(0.15)), lineWidth: 1)
+                    ctx.draw(Text(Self.short(r.days[i]).split(separator: " ").dropFirst().joined(separator: " ")).font(.caption2).foregroundColor(.secondary),
+                             at: CGPoint(x: x(i) + 18, y: size.height - 10))
+                }
+            }
+            // delivery qty bars (faint), up to the playhead
+            let qmax = max(1, r.qty.max() ?? 1)
+            for i in 0..<shown where i < r.qty.count {
+                let bh = h * 0.22 * CGFloat(r.qty[i] / qmax)
+                ctx.fill(Path(CGRect(x: x(i) - 1.5, y: top + h - bh, width: 3, height: bh)), with: .color(.gray.opacity(0.35)))
+            }
+            // the close, drawn up to the playhead
+            var line = Path()
+            for i in 0..<shown { let pt = CGPoint(x: x(i), y: y(r.closes[i])); i == 0 ? line.move(to: pt) : line.addLine(to: pt) }
+            ctx.stroke(line, with: .color(.primary), lineWidth: 1.6)
+            let last = shown - 1
+            ctx.fill(Path(ellipseIn: CGRect(x: x(last) - 3, y: y(r.closes[last]) - 3, width: 6, height: 6)), with: .color(.primary))
+            ctx.draw(Text(String(format: "%.2f", r.closes[last])).font(.caption.monospacedDigit()), at: CGPoint(x: x(last) + 30, y: y(r.closes[last])))
+            // events: a pin per start, on the close of that day; the newest one big with its text
+            let ons = r.onsets.filter { $0.day < shown }
+            for (k, o) in ons.enumerated() {
+                let c = Self.color(o.cond)
+                let px = x(o.day), py = y(r.closes[o.day])
+                var stem = Path(); stem.move(to: CGPoint(x: px, y: py)); stem.addLine(to: CGPoint(x: px, y: top - 6))
+                ctx.stroke(stem, with: .color(c.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                let newest = k == ons.count - 1 && shown - o.day <= 8
+                let rad: CGFloat = newest ? 11 : 8
+                ctx.fill(Path(ellipseIn: CGRect(x: px - rad, y: py - rad, width: 2 * rad, height: 2 * rad)), with: .color(c))
+                ctx.draw(Text(TimeBackView.letter(o.cond)).font(.system(size: newest ? 12 : 10, weight: .bold)).foregroundColor(.white), at: CGPoint(x: px, y: py))
+                ctx.draw(Text(TimeBackView.letter(o.cond)).font(.caption2.bold()).foregroundColor(c), at: CGPoint(x: px, y: top - 12))
+            }
+            if let o = ons.last {
+                ctx.draw(Text("\(Self.short(r.days[o.day]))  ·  \(TimeBackView.letter(o.cond))  \(r.conds[o.cond])").font(.title3.bold()).foregroundColor(Self.color(o.cond)),
+                         at: CGPoint(x: left + 4, y: 14), anchor: .leading)
+            } else {
+                ctx.draw(Text(Self.short(r.days[last])).font(.title3).foregroundColor(.secondary), at: CGPoint(x: left + 4, y: 14), anchor: .leading)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.06)))
+        .animation(.easeOut(duration: 0.2), value: play)
     }
 }
