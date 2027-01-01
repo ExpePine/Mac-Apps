@@ -49,10 +49,13 @@ LL="$HOME/Library/Application Support/LinkLog"; mkdir -p "$LL/Screenshots"; cp t
 swiftc App/Shots.swift App/Search.swift Shared/Store.swift test/linklog/main.swift -o build/linklog-test && build/linklog-test && [ -f "$LL/Screenshots/LL1.png" ] && ok "LinkLog's lists and pictures are copied, and its own stay" || bad "LinkLog's lists and pictures are copied, and its own stay"
 
 echo "== A copied post link"
-open -a Safari; sleep 6
+front() { lsappinfo info -only name "$(lsappinfo front)"; }
+open -a Safari
+for _ in $(seq 1 30); do front | grep -q Safari && break; sleep 1; open -a Safari; done; sleep 4; echo "in front: $(front)"
 printf 'https://www.linkedin.com/in/not-a-post/' | pbcopy; sleep 3
 printf 'https://www.linkedin.com/posts/jane-doe_a-sample-post-activity-7000000000000000000-abcd?utm_source=share' | pbcopy
 until_true "a copied post link is saved by itself" 'grep -q a-sample-post "$DATA/ops.json"'
+echo "in front after: $(front)"
 grep -q not-a-post "$DATA/ops.json" 2>/dev/null && bad "other links are left alone" || ok "other links are left alone"
 shot 2-copied
 
