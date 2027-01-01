@@ -1,0 +1,67 @@
+import Foundation
+
+/// The app's saved captures: one JSON index plus a folder of screenshots.
+public struct Library {
+    public let folder: URL
+    public private(set) var captures: [Capture]
+
+    private var index: URL { folder.appendingPathComponent("library.json") }
+    private var images: URL { folder.appendingPathComponent("Screenshots", isDirectory: true) }
+
+    /// Throws if an existing library can't be read, so it is never overwritten with an empty one.
+    public init(folder: URL) throws {
+        self.folder = folder
+        captures = []
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Screenshots"),
+                                                withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: index.path) {
+            captures = try JSONDecoder().decode([Capture].self, from: Data(contentsOf: index))
+        }
+    }
+
+    public func imageURL(_ capture: Capture) -> URL { images.appendingPathComponent(capture.imageFile) }
+
+    /// Copies the screenshot in and saves. The caller empties the inbox afterwards, so a crash can't lose a capture.
+    public mutating func add(_ capture: Capture, imageAt source: URL) throws {
+        guard !captures.contains(where: { $0.id == capture.id }) else { return }
+        try Data(contentsOf: source).write(to: imageURL(capture), options: .atomic)
+        try save([capture] + captures)
+    }
+
+    public mutating func update(_ capture: Capture) throws {
+        try save(captures.map { $0.id == capture.id ? capture : $0 })
+    }
+
+    public mutating func delete(_ id: UUID) throws {
+        guard let gone = captures.first(where: { $0.id == id }) else { return }
+        try save(captures.filter { $0.id != id })
+        try? FileManager.default.removeItem(at: imageURL(gone))
+    }
+
+    private mutating func save(_ new: [Capture]) throws {
+        try JSONEncoder().encode(new).write(to: index, options: .atomic)
+        captures = new
+    }
+
+    // MARK: Export
+
+    public static func csv(_ captures: [Capture]) -> String {
+        let dates = ISO8601DateFormatter()
+        var rows = [["Captured", "Type", "Name", "Headline", "Degree", "When", "Text",
+                     "Reactions", "Comments", "Reposts", "Note", "Page", "URL"]]
+        for c in captures {
+            for e in c.entries.isEmpty ? [Entry(detail: c.recognisedText)] : c.entries {
+                rows.append([dates.string(from: c.capturedAt), c.kind.label, e.name, e.headline, e.degree, e.when,
+                             e.detail, e.reactions.map(String.init) ?? "", e.comments.map(String.init) ?? "",
+                             e.reposts.map(String.init) ?? "", c.note, c.pageTitle, c.url])
+            }
+        }
+        return rows.map { $0.map(csvField).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
+    }
+
+    static func csvField(_ value: String) -> String {
+        // Captured text is other people's writing: stop spreadsheets from running it as a formula.
+        let safe = value.first.map { "=+-@\t\r".contains($0) } == true ? "'" + value : value
+        return "\"" + safe.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+}

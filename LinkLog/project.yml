@@ -1,0 +1,93 @@
+# XcodeGen spec: `xcodegen generate` creates LinkLog.xcodeproj (not committed).
+name: LinkLog
+
+options:
+  bundleIdPrefix: com.rajmishra
+  deploymentTarget:
+    macOS: "13.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Ad-hoc signing: no Apple Developer account needed.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+    GENERATE_INFOPLIST_FILE: NO
+
+targets:
+  LinkLog:
+    type: application
+    platform: macOS
+    sources: [App, Core]
+    info:
+      path: Support/App-Info.plist
+      properties:
+        CFBundleDisplayName: LinkLog
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+    entitlements:
+      path: Support/LinkLog.entitlements
+      properties:
+        # Sandboxed with no network access. The one shared folder is how the extension passes
+        # captures to the app; App Groups would need a developer account.
+        com.apple.security.app-sandbox: true
+        com.apple.security.temporary-exception.files.home-relative-path.read-write:
+          - /Library/Application Support/LinkLog/
+        com.apple.security.files.user-selected.read-write: true   # CSV export
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rajmishra.LinkLog
+        PRODUCT_NAME: LinkLog
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: LinkLogExtension
+        embed: true
+
+  LinkLogExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extension/SafariWebExtensionHandler.swift
+      - path: Core
+      - path: Extension/Resources
+        buildPhase: resources
+        excludes: [images]
+      - path: Extension/Resources/images
+        type: folder
+        buildPhase: resources
+    info:
+      path: Support/Extension-Info.plist
+      properties:
+        CFBundleDisplayName: LinkLog Capture
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    entitlements:
+      path: Support/Extension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.temporary-exception.files.home-relative-path.read-write:
+          - /Library/Application Support/LinkLog/
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rajmishra.LinkLog.Extension
+        PRODUCT_NAME: LinkLogExtension
+        SKIP_INSTALL: YES
+
+schemes:
+  LinkLog:
+    build:
+      targets:
+        LinkLog: all
+        LinkLogExtension: all

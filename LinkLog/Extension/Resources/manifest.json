@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "LinkLog Capture",
+  "version": "1.0",
+  "description": "Saves a screenshot of the LinkedIn page you are looking at to the LinkLog app, only when you press Capture.",
+  "icons": { "48": "images/icon-48.png", "128": "images/icon-128.png", "256": "images/icon-256.png" },
+  "action": {
+    "default_title": "Capture to LinkLog",
+    "default_popup": "popup.html",
+    "default_icon": { "32": "images/icon-32.png", "48": "images/icon-48.png" }
+  },
+  "permissions": ["activeTab", "nativeMessaging"]
+}

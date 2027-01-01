@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; }
+body { width: 250px; margin: 0; padding: 14px; font: 13px -apple-system, system-ui, sans-serif; }
+form { display: grid; gap: 6px; }
+label { font-weight: 600; }
+select, input, button { font: inherit; box-sizing: border-box; width: 100%; padding: 6px; }
+input { margin-bottom: 4px; }
+button { padding: 8px; border: 0; border-radius: 7px; background: #0f6b5c; color: #fff; font-weight: 600; }
+button:disabled { opacity: .55; }
+button:focus-visible { outline: 3px solid #58b8a6; outline-offset: 2px; }
+p { margin: 4px 0 0; line-height: 1.35; }
+.error { color: #b3261e; }
+@media (prefers-color-scheme: dark) { .error { color: #ffb4ab; } }

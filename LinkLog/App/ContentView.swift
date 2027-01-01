@@ -1,0 +1,173 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ContentView: View {
+    @EnvironmentObject private var store: Store
+    @State private var filter: CaptureKind?
+    @State private var selection: UUID?
+    @State private var query = ""
+    @State private var exporting = false
+    @State private var exportDocument = CSVDocument(text: "")
+
+    private var shown: [Capture] {
+        store.captures.filter { (filter == nil || $0.kind == filter) && $0.matches(query) }
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            VStack(spacing: 0) {
+                Picker("Type", selection: $filter) {
+                    Text("All types").tag(CaptureKind?.none)
+                    ForEach(CaptureKind.allCases) { Text($0.label).tag(CaptureKind?.some($0)) }
+                }
+                .padding(10)
+                List(shown, selection: $selection) { CaptureRow(capture: $0) }
+            }
+            .navigationSplitViewColumnWidth(min: 260, ideal: 300)
+        } detail: {
+            if let capture = store.captures.first(where: { $0.id == selection }) {
+                CaptureDetail(capture: capture).id(capture.id)
+            } else {
+                Text(store.captures.isEmpty
+                     ? "No captures yet. Open LinkedIn in Safari, click the LinkLog button and press Capture."
+                     : "Select a capture.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(40)
+            }
+        }
+        .onAppear { selection = selection ?? store.captures.first?.id }
+        .onChange(of: store.captures.first?.id) { selection = selection ?? $0 }
+        .searchable(text: $query, prompt: "Search names, text and notes")
+        .toolbar {
+            if store.isImporting { ProgressView().controlSize(.small) }
+            Button("Export CSV") {
+                exportDocument = CSVDocument(text: Library.csv(shown))
+                exporting = true
+            }
+            .disabled(shown.isEmpty)
+        }
+        .fileExporter(isPresented: $exporting, document: exportDocument,
+                      contentType: .commaSeparatedText, defaultFilename: "LinkLog") { result in
+            if case .failure(let error) = result { store.problem = error.localizedDescription }
+        }
+        .alert("LinkLog", isPresented: Binding(get: { store.problem != nil },
+                                               set: { if !$0 { store.problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.problem ?? "")
+        }
+    }
+}
+
+private struct CaptureRow: View {
+    let capture: Capture
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(capture.title).fontWeight(.medium).lineLimit(1)
+            Text("\(capture.kind.label), \(capture.capturedAt.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+private struct CaptureDetail: View {
+    @EnvironmentObject private var store: Store
+    @State private var draft: Capture
+    @State private var confirmingDelete = false
+    private let saved: Capture
+
+    init(capture: Capture) {
+        saved = capture
+        _draft = State(initialValue: capture)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let problem = saved.problem { Text(problem).foregroundStyle(.red) }
+                if let url = store.imageURL(saved), let image = NSImage(contentsOf: url) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 380)
+                        .accessibilityLabel("Screenshot of \(saved.title)")
+                        .onTapGesture { NSWorkspace.shared.open(url) }
+                        .help("Click to open full size")
+                }
+                if PageParser.isLinkedIn(saved.url), let page = URL(string: saved.url) {
+                    Link("Open on LinkedIn", destination: page)
+                }
+                Picker("Type", selection: $draft.kind) {
+                    ForEach(CaptureKind.allCases) { Text($0.label).tag($0) }
+                }
+                .frame(maxWidth: 260)
+                TextField("Note", text: $draft.note)
+                ForEach($draft.entries) { EntryEditor(entry: $0) }
+                DisclosureGroup("All recognised text") {
+                    Text(saved.recognisedText.isEmpty ? "No text found." : saved.recognisedText)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(20)
+        }
+        .navigationTitle(saved.title)
+        .onChange(of: saved) { draft = $0 } // after saving or reading again
+        .toolbar {
+            Button("Save changes") { store.update(draft) }
+                .keyboardShortcut("s")
+                .disabled(draft == saved)
+            Button("Read again") { Task { await store.reprocess(draft) } }
+                .help("Reads the screenshot again using the chosen type. This replaces the details below.")
+            Button("Delete", role: .destructive) { confirmingDelete = true }
+        }
+        .confirmationDialog("Delete this capture and its screenshot?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) { store.delete(saved.id) }
+        }
+    }
+}
+
+private struct EntryEditor: View {
+    @Binding var entry: Entry
+
+    private var facts: String {
+        var parts = [entry.degree, entry.when].filter { !$0.isEmpty }
+        if let n = entry.reactions { parts.append("\(n) reactions") }
+        if let n = entry.comments { parts.append("\(n) comments") }
+        if let n = entry.reposts { parts.append("\(n) reposts") }
+        return parts.joined(separator: ", ")
+    }
+
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Name", text: $entry.name).font(.headline)
+                TextField("Headline", text: $entry.headline)
+                if !facts.isEmpty { Text(facts).font(.caption).foregroundStyle(.secondary) }
+                TextField("Details", text: $entry.detail, axis: .vertical).lineLimit(1...14)
+            }
+            .padding(6)
+        }
+    }
+}
+
+struct CSVDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.commaSeparatedText] }
+    var text: String
+
+    init(text: String) { self.text = text }
+
+    init(configuration: ReadConfiguration) throws {
+        text = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self)
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        // The marker at the start makes Excel read accented names correctly.
+        FileWrapper(regularFileWithContents: Data(("\u{FEFF}" + text).utf8))
+    }
+}

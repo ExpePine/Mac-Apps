@@ -1,0 +1,75 @@
+name: LinkLog DMG
+
+on:
+  push:
+    branches: [main, claude/linklog]
+    paths:
+      - "LinkLog/**"
+      - ".github/workflows/linklog-dmg.yml"
+  workflow_dispatch:   # adds a "Run workflow" button in the Actions tab
+
+permissions:
+  contents: write      # needed to publish the Release with the DMG
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: LinkLog
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tests (text sorting, storage, export)
+        run: |
+          node --check Extension/Resources/popup.js
+          swiftc -swift-version 5 Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests"
+          "$RUNNER_TEMP/tests"
+
+      - name: Build app and DMG
+        run: |
+          set -o pipefail
+          if ! ./scripts/build-dmg.sh "1.0.${{ github.run_number }}" "${{ github.run_number }}" 2>&1 | tee build.log; then
+            grep -E "error:" build.log | sort -u | head -40 | while IFS= read -r line; do echo "::error title=build::${line}"; done
+            exit 1
+          fi
+
+      - name: Start the app and process a made-up capture
+        run: ./scripts/smoke-test.sh
+
+      - name: Upload screenshot of the app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinkLog-screenshot
+          path: LinkLog/dist/app.png
+          if-no-files-found: ignore
+
+      - name: Upload DMG (Actions artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinkLog-dmg
+          path: LinkLog/dist/LinkLog.dmg
+
+      - name: Publish Release with DMG
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "linklog-build-${{ github.run_number }}" dist/LinkLog.dmg \
+            --title "LinkLog (build ${{ github.run_number }})" \
+            --notes "Download LinkLog.dmg, drag the app to Applications, then System Settings > Privacy & Security > Open Anyway on first launch. Then enable the Safari extension (see LinkLog/README.md). Universal (Apple Silicon + Intel), macOS 13 or later." \
+            --latest=false
+
+      - name: Update stable "linklog-latest" download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete linklog-latest --yes --cleanup-tag || true
+          gh release create linklog-latest dist/LinkLog.dmg \
+            --title "LinkLog (latest)" \
+            --notes "Always the newest LinkLog build (currently build ${{ github.run_number }}). Universal (Apple Silicon + Intel), macOS 13 or later." \
+            --latest=false

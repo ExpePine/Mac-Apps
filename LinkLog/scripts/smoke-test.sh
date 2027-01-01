@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Starts the built app with one made-up capture waiting, and checks that it was read and stored.
+# For CI only: it refuses to run where LinkLog already has data.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$HOME/Library/Application Support/LinkLog"
+[ ! -e "$ROOT" ] || { echo "error: $ROOT already exists"; exit 1; }
+
+# First start: the sandboxed app must be able to create its shared folder itself.
+open -n "$PWD/dist/LinkLog.app"
+for _ in $(seq 1 30); do [ -d "$ROOT/Screenshots" ] && break; sleep 1; done
+[ -d "$ROOT/Screenshots" ] || { echo "error: the app did not create its folder"; exit 1; }
+
+ID="11111111-2222-3333-4444-555555555555"
+mkdir -p "$ROOT/Inbox"
+cp Tests/sample-feed.png "$ROOT/Inbox/$ID.png"
+cat > "$ROOT/Inbox/tmp" <<JSON
+{"id":"$ID","capturedAt":800000000,"url":"https://www.linkedin.com/feed/","pageTitle":"Feed | LinkedIn","note":"Sample","imageFile":"$ID.png"}
+JSON
+mv "$ROOT/Inbox/tmp" "$ROOT/Inbox/$ID.json"
+for _ in $(seq 1 60); do [ -f "$ROOT/library.json" ] && break; sleep 1; done
+[ -f "$ROOT/library.json" ] || { echo "error: the capture was not imported"; exit 1; }
+sleep 3
+screencapture -x dist/app.png || true
+python3 - "$ROOT/library.json" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))[0]
+print("TEXT", [l["text"] for l in c["lines"]])
+print("ENTRIES", json.dumps(c["entries"], indent=1))
+names = [e["name"] for e in c["entries"]]
+if c["kind"] != "post" or names != ["Ana Example", "Sample Ltd"]:
+    sys.exit(f"error: unexpected result {c['kind']} {names} {c.get('problem')}")
+PY
+[ -z "$(ls "$ROOT/Inbox")" ] || { echo "error: inbox was not emptied"; exit 1; }
+echo "Smoke test passed"

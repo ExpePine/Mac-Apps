@@ -1,0 +1,103 @@
+import Foundation
+
+// Plain checks for the shared code. Layouts are made up, not taken from real LinkedIn pages.
+var failures = 0
+func expect<T: Equatable>(_ got: T, _ want: T, line: Int = #line) {
+    if got != want { failures += 1; print("line \(line): got \(got), wanted \(want)") }
+}
+func L(_ t: String, _ x: Double, _ y: Double) -> TextLine { TextLine(text: t, x: x, y: y) }
+
+// Page types and addresses
+expect(PageParser.kind(forURL: "https://www.linkedin.com/in/ana-example/"), .profile)
+expect(PageParser.kind(forURL: "https://www.linkedin.com/in/ana-example/recent-activity/all/"), .post)
+expect(PageParser.kind(forURL: "https://www.linkedin.com/feed/"), .post)
+expect(PageParser.kind(forURL: "https://www.linkedin.com/mynetwork/invite-connect/connections/"), .connections)
+expect(PageParser.isLinkedIn("https://linkedin.com.evil.example/in/x"), false)
+expect(PageParser.isLinkedIn("http://www.linkedin.com/"), false)
+expect(PageParser.cleanTitle("(3) Ana Example | LinkedIn"), "Ana Example")
+
+// Two posts in a feed, with side panels to ignore
+let feed = [
+    L("Profile viewers", 0.12, 0.20), L("LinkedIn News", 0.72, 0.18),
+    L("Ana Example • 1st", 0.36, 0.15), L("Head of Testing at Sample Ltd", 0.36, 0.17), L("2d • Edited •", 0.36, 0.19),
+    L("We shipped the new release.", 0.32, 0.24), L("Thanks to the whole team!", 0.32, 0.26), L("...more", 0.33, 0.28),
+    L("1,204", 0.34, 0.40), L("48 comments • 6 reposts", 0.50, 0.40),
+    L("Like", 0.35, 0.44), L("Comment", 0.42, 0.44), L("Repost", 0.49, 0.44), L("Send", 0.56, 0.44),
+    L("Sample Ltd", 0.36, 0.52), L("12,345 followers", 0.36, 0.54), L("3w •", 0.36, 0.56),
+    L("We have 20 comments on the draft", 0.32, 0.60), L("Bo Sample and 37 others", 0.34, 0.70),
+    L("Like Comment Repost Send", 0.35, 0.74)
+]
+let posts = PageParser.entries(kind: .post, pageTitle: "Feed | LinkedIn", lines: feed.shuffled())
+expect(posts.map(\.name), ["Ana Example", "Sample Ltd"])
+expect(posts.map(\.headline), ["Head of Testing at Sample Ltd", ""])
+expect(posts.map(\.when), ["2d", "3w"])
+expect(posts.map(\.degree), ["1st", ""])
+expect(posts.map(\.detail), ["We shipped the new release.\nThanks to the whole team!", "We have 20 comments on the draft"])
+expect(posts.map(\.reactions), [1204, 38])
+expect(posts.map(\.comments), [48, nil])
+expect(posts.map(\.reposts), [6, nil])
+
+// Profile
+let person = PageParser.entries(kind: .profile, pageTitle: "(1) Ana Example | LinkedIn", lines: [
+    L("Home", 0.4, 0.01), L("Ana Example", 0.2, 0.40), L("(She/Her) · 2nd", 0.34, 0.402),
+    L("Head of Testing at Sample Ltd", 0.2, 0.44), L("Lisbon, Portugal · Contact info", 0.2, 0.48),
+    L("500+ connections", 0.2, 0.51)])
+expect(person.map(\.name), ["Ana Example"])
+expect(person.map(\.headline), ["Head of Testing at Sample Ltd"])
+expect(person.map(\.detail), ["Lisbon, Portugal"])
+expect(person.map(\.degree), ["2nd"])
+
+// Connections list
+let people = PageParser.entries(kind: .connections, pageTitle: "Connections | LinkedIn", lines: [
+    L("2 connections", 0.2, 0.10), L("Ana Example", 0.25, 0.25), L("Head of Testing", 0.25, 0.27),
+    L("Connected on March 3, 2026", 0.25, 0.30), L("Message", 0.6, 0.27),
+    L("Bo Sample", 0.25, 0.37), L("Engineer at Sample", 0.25, 0.39), L("and Example", 0.25, 0.41),
+    L("Connected on March 1, 2026", 0.25, 0.43)])
+expect(people.map(\.name), ["Ana Example", "Bo Sample"])
+expect(people.map(\.headline), ["Head of Testing", "Engineer at Sample and Example"])
+expect(people.map(\.when), ["March 3, 2026", "March 1, 2026"])
+expect(PageParser.number("1.2K"), 1200)
+
+// Extension to inbox to library, on disk
+let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let inbox = Inbox(folder: temp.appendingPathComponent("Inbox"))
+let png = "data:image/png;base64," + Data([0x89, 0x50, 0x4E, 0x47, 1, 2]).base64EncodedString()
+func refusal(_ message: [String: Any]) -> LinkLogError? {
+    do { try inbox.receive(message); return nil } catch { return error as? LinkLogError }
+}
+expect(refusal([:]), .badMessage)
+expect(refusal(["url": "https://example.com/", "image": png]), .notLinkedIn)
+expect(refusal(["url": "https://www.linkedin.com/feed/", "image": "data:image/png;base64,AAAA"]), .badImage)
+expect(inbox.pending().count, 0)
+expect(refusal(["url": "https://www.linkedin.com/feed/", "image": png, "kind": "post", "note": "hi"]), nil)
+let waiting = inbox.pending()
+expect(waiting.map(\.requestedKind), [.post])
+
+let libraryFolder = temp.appendingPathComponent("Library")
+var library = try Library(folder: libraryFolder)
+let item = waiting[0]
+let saved = Capture(id: item.id, capturedAt: item.capturedAt, url: item.url, pageTitle: item.pageTitle, kind: .post,
+                    note: item.note, imageFile: item.imageFile, entries: posts, lines: feed)
+try library.add(saved, imageAt: inbox.imageURL(item))
+try library.add(saved, imageAt: inbox.imageURL(item)) // a repeat must not duplicate
+inbox.remove(item)
+expect(inbox.pending().count, 0)
+var reopened = try Library(folder: libraryFolder)
+expect(reopened.captures, [saved])
+expect(FileManager.default.fileExists(atPath: reopened.imageURL(saved).path), true)
+expect(saved.matches("ana RELEASE"), true)
+expect(saved.matches("ana missingword"), false)
+expect(saved.title, "Ana Example and 1 more")
+try reopened.delete(saved.id)
+expect(FileManager.default.fileExists(atPath: reopened.imageURL(saved).path), false)
+
+// A damaged library is reported, not replaced
+try Data("broken".utf8).write(to: libraryFolder.appendingPathComponent("library.json"))
+expect((try? Library(folder: libraryFolder)) == nil, true)
+
+expect(Library.csvField("=SUM(A1)"), "\"'=SUM(A1)\"")
+expect(Library.csvField("say \"hi\""), "\"say \"\"hi\"\"\"")
+try? FileManager.default.removeItem(at: temp)
+
+print(failures == 0 ? "All checks passed" : "\(failures) checks failed")
+exit(failures == 0 ? 0 : 1)

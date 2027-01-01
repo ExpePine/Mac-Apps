@@ -1,0 +1,50 @@
+# LinkLog
+
+A Safari extension and a Mac app. Press **Capture** in Safari on a LinkedIn page. The extension takes one screenshot of the part you can see, and the app reads the text and files it as a post, profile, connection or other type.
+
+## Install
+
+You need macOS 13 or later. No Apple Developer account is needed.
+
+1. Open **LinkLog.dmg** and drag **LinkLog** into **Applications**.
+2. Open the app once. It isn't notarized, so macOS blocks it the first time. Go to **System Settings > Privacy & Security** and click **Open Anyway**.
+3. In Safari, go to **Settings > Advanced** and turn on "Show features for web developers". Then open the **Developer** tab and turn on "Allow unsigned extensions". Safari turns this off each time it quits, so repeat it after a restart.
+4. In **Settings > Extensions**, turn on **LinkLog Capture**.
+
+To build it yourself on a Mac with Xcode, run `scripts/build-dmg.sh`.
+
+## Use
+
+1. Open a LinkedIn page and scroll to what you want to keep.
+2. Click the LinkLog button in Safari's toolbar. Pick a type if you don't want it detected, and add a note if you like.
+3. Press **Capture**. If Safari asks, allow access to the page.
+4. The capture appears in LinkLog within a few seconds. If the app is closed, it is picked up next time you open it.
+
+In the app you can search, filter by type, correct details, read a screenshot again, delete, and export to CSV.
+
+## What it picks out
+
+| Page | Details |
+| --- | --- |
+| Post or feed | Author, headline, age, text, reactions, comments, reposts, for each post in view |
+| Profile | Name, headline, location, connection degree |
+| Connections list | Name, headline and connection date for each person in view |
+| Company | Name |
+| Messages, notifications, jobs, other | Full text only, searchable |
+
+Sorting expects LinkedIn in English. It was written from general knowledge of the layout and has not been tried on real pages, so expect to tune it in `Core/PageParser.swift`. The screenshot and all recognised text are always kept.
+
+## Privacy
+
+- Nothing is captured until you press Capture.
+- The extension doesn't read or change the page's code. It uses the screenshot, page title and address.
+- Text is read on your Mac. Neither program has permission to use the network.
+- Captures are stored unencrypted in `~/Library/Application Support/LinkLog`.
+
+## LinkedIn's rules
+
+LinkedIn's User Agreement (section 8.2) restricts software, including browser plugins, that scrapes or copies its services. It may treat this tool as covered even though every capture is manual. Read the current terms before relying on it. Captures also hold other people's personal information, so take care when sharing exports.
+
+## Tests
+
+From this folder on a Mac: `swiftc -swift-version 5 Core/*.swift Tests/main.swift -o /tmp/linklog-tests && /tmp/linklog-tests`
