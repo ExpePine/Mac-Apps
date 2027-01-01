@@ -1,26 +1,28 @@
 import SwiftUI
 
-/// Timeback machine: one stock, an end date and your conditions. Goes back day by day and plays, as an animation,
-/// when each condition became true — in the order it happened. The sequence found can go to Formula counts PRO
-/// (all of it, or its first steps) or, as one formula true on the end day, to Formula counts.
+/// Timeback machine: one stock, an end date and a list of EVENTS (conditions A, B, C …). It finds every day an
+/// event began (became true), and groups those onsets into episodes — onsets no more than `gap` days apart — so
+/// each episode is a sequence of how things actually happened, e.g. E → C → B → A, later E → A. Any sequence can go
+/// to Formula counts PRO (all of it or its first steps) or, as one formula, to Formula counts.
 struct TimeBackView: View {
     @EnvironmentObject var vm: ScreenerViewModel
     @Environment(\.openWindow) private var openWindow
     @AppStorage("tb.symbol") private var symbol = ""
     @AppStorage("tb.lookback") private var lookback = 66
     @AppStorage("tb.conds") private var condsRaw = "LINE_STEPS = 4\nDELSMA > 60"
+    @AppStorage("tb.gap") private var epGap = 10
     @State private var end = Date()
     @State private var res: TimeBack.Result?
     @State private var busy = false
     @State private var error: String?
     @State private var play = 0                  // animation playhead: days revealed
     @State private var playing = false
-    @State private var firstK = 2
     @State private var sent: String?
     @StateObject private var lw = LWChartHolder()
     @State private var showChart = true
 
     private var conds: [String] { condsRaw.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+    static func letter(_ i: Int) -> String { i < 26 ? String(UnicodeScalar(65 + i)!) : "E\(i + 1)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,17 +33,26 @@ struct TimeBackView: View {
                 Picker("Look back", selection: $lookback) { ForEach([22, 44, 66, 132, 250], id: \.self) { Text("\($0) days").tag($0) } }.frame(width: 190)
                 Button(busy ? "Working…" : "Go back") { Task { await run() } }.keyboardShortcut(.defaultAction).disabled(busy || symbol.isEmpty || conds.isEmpty)
             }
-            Text("Conditions, one per line (F syntax: LINE_STEPS = 4 · DELSMA > 60 + JMP > 80 · A crosses B)").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $condsRaw).font(.body.monospaced()).frame(height: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            Text("Events, one per line — A, B, C … in the order you list them (F syntax: LINE_STEPS = 4 · DELSMA > 60 + JMP > 80 · A crosses B). The machine finds the order they actually happened in.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .trailing, spacing: 0) {
+                    ForEach(conds.indices, id: \.self) { i in Text(Self.letter(i)).font(.body.monospaced().bold()).foregroundStyle(.orange) }
+                }.padding(.top, 1)
+                TextEditor(text: $condsRaw).font(.body.monospaced()).frame(height: 100)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            }
             suggestions
-            actions
+            HStack {
+                Stepper("A sequence ends after \(epGap) quiet trading days (no event starting)", value: $epGap, in: 1...120).fixedSize()
+                Toggle("Delivery chart", isOn: $showChart).toggleStyle(.checkbox)
+            }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             if let sent { Text(sent).font(.caption).foregroundStyle(.green) }
             if let r = res { result(r) } else if busy { ProgressView("Going back through \(symbol.uppercased())'s days…") }
             Spacer(minLength: 0)
         }
-        .padding(16).frame(minWidth: 820, minHeight: 620)
+        .padding(16).frame(minWidth: 860, minHeight: 680)
         .task(id: "\(playing)|\(play)") {
             guard playing, let r = res else { return }
             guard play < r.days.count else { playing = false; return }
@@ -53,6 +64,7 @@ struct TimeBackView: View {
             let i = max(0, min(r.days.count - 1, p - 1))
             lw.setRange(from: r.days[0], to: r.days[max(i, min(5, r.days.count - 1))])
         }
+        .onChange(of: epGap) { _ in if let r = res { mark(r) } }
     }
 
     // MARK: result
@@ -64,59 +76,63 @@ struct TimeBackView: View {
             Text(play > 0 && play <= r.days.count ? r.days[play - 1] : "—").font(.callout.monospacedDigit())
             Spacer()
         }
-        // the grid: a row per condition, a cell per day; the moment each became true pulses
+        // grid: a row per event, a cell per day; orange = the day the event began
         ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(r.conds.indices, id: \.self) { ci in
                     HStack(spacing: 1) {
-                        Text(r.conds[ci]).font(.caption.monospaced()).lineLimit(1).frame(width: 200, alignment: .leading)
+                        Text("\(Self.letter(ci))  \(r.conds[ci])").font(.caption.monospaced()).lineLimit(1).frame(width: 220, alignment: .leading)
                         ForEach(r.days.indices, id: \.self) { di in
                             let on = di < play && (r.truth[ci][di] ?? false)
-                            let start = di < play && r.became[ci] == di
+                            let start = di < play && r.onset(ci, di)
                             Rectangle().fill(on ? (start ? Color.orange : Color.green.opacity(0.75)) : (r.truth[ci][di] == nil ? Color.gray.opacity(0.08) : Color.gray.opacity(0.2)))
                                 .frame(width: 7, height: 16)
                                 .scaleEffect(start ? 1.35 : 1)
-                                .help("\(r.days[di]) · \(r.conds[ci]) · \(r.truth[ci][di].map { $0 ? "true" : "false" } ?? "no data")")
+                                .help("\(r.days[di]) · \(Self.letter(ci)) \(r.conds[ci]) · \(r.truth[ci][di].map { $0 ? "true" : "false" } ?? "no data")")
                         }
                     }
                 }
             }.padding(.vertical, 4)
         }
-        // the sequence found
-        let seq = r.sequence
-        VStack(alignment: .leading, spacing: 3) {
-            Text("In your order, up to \(r.days.last ?? ""): step \(seq.count) of \(r.conds.count) reached").font(.headline)
-            ForEach(Array(seq.enumerated()), id: \.offset) { i, s in
-                let shown = play > s.day
-                Text("\(i + 1). \(r.conds[s.cond])  —  \(r.days[s.day])" + (i > 0 ? "  · +\(s.day - seq[i - 1].day) days" : ""))
-                    .font(.callout.monospaced()).opacity(shown ? 1 : 0.25)
-            }
-            let never = r.conds.indices.filter { ci in !seq.contains { $0.cond == ci } }
-            if !never.isEmpty { Text("Not reached in order: " + never.map { r.conds[$0] }.joined(separator: " → ")).font(.caption).foregroundStyle(.orange) }
+        // the sequences: how things happened
+        let seqs = r.sequences(gap: epGap)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(seqs.isEmpty ? "No event began in this window." : "Sequences found (\(seqs.count)) — how things happened:").font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(seqs.indices, id: \.self) { si in
+                        let sq = seqs[si]
+                        let shown = play > (sq.last?.day ?? 0)
+                        HStack(spacing: 8) {
+                            Text(sq.map { Self.letter($0.cond) }.joined(separator: " → ")).font(.body.monospaced().bold())
+                            Text(sq.map { r.days[$0.day].suffix(5) }.joined(separator: " → ")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Spacer()
+                            let g = max(1, zip(sq.dropFirst(), sq).map { $0.day - $1.day }.max() ?? 1)
+                            Button("PRO") { send(sq.map { r.conds[$0.cond] }, gap: g, pro: true) }.disabled(sq.count < 2)
+                                .help("The whole sequence as a PRO formula (gap \(g) days)")
+                            if sq.count > 2 {
+                                Menu("PRO first…") {
+                                    ForEach(2..<sq.count, id: \.self) { k in
+                                        Button("first \(k): " + sq.prefix(k).map { Self.letter($0.cond) }.joined(separator: " → ")) {
+                                            send(sq.prefix(k).map { r.conds[$0.cond] }, gap: g, pro: true)
+                                        }
+                                    }
+                                }.fixedSize()
+                            }
+                            Button("Formula counts") { send(sq.map { r.conds[$0.cond] }, gap: g, pro: false) }
+                                .help("All of this sequence's events true together, as one formula")
+                        }
+                        .controlSize(.small).opacity(shown ? 1 : 0.3)
+                    }
+                }
+            }.frame(maxHeight: 150)
+            let never = r.conds.indices.filter { ci in !r.days.indices.contains { r.onset(ci, $0) } }
+            if !never.isEmpty { Text("Never began in the window: " + never.map { Self.letter($0) }.joined(separator: ", ")).font(.caption).foregroundStyle(.orange) }
         }
         if showChart, !symbol.isEmpty {
-            // the delivery chart grows day by day with the animation; orange arrows = the day each became true
+            // the delivery chart grows day by day with the animation; arrows = the day each event began
             DeliveryMiniChart(symbol: symbol.uppercased(), lw: lw).frame(minHeight: 220, idealHeight: 280)
         }
-    }
-
-    // MARK: actions (always shown; enabled once there's a sequence)
-
-    private var seq: [(cond: Int, day: Int)] { res?.sequence ?? [] }
-    private var gap: Int { max(1, zip(seq.dropFirst(), seq).map { $0.day - $1.day }.max() ?? 1) }
-
-    @ViewBuilder private var actions: some View {
-        HStack {
-            Button("Copy full sequence to PRO") { if let r = res { send(seq.map { r.conds[$0.cond] }, gap: gap, pro: true) } }
-                .disabled(seq.count < 2)
-            Stepper("first \(firstK)", value: $firstK, in: 2...max(2, seq.count)).fixedSize()
-            Button("Copy first steps to PRO") { if let r = res { send(seq.prefix(firstK).map { r.conds[$0.cond] }, gap: gap, pro: true) } }
-                .disabled(seq.count < 2)
-            Button("End formula → Formula counts") { if let r = res { send(seq.map { r.conds[$0.cond] }, gap: gap, pro: false) } }
-                .disabled(seq.isEmpty)
-            Toggle("Delivery chart", isOn: $showChart).toggleStyle(.checkbox)
-        }
-        .help(res == nil ? "Press Go back first" : seq.count < 2 ? "Fewer than 2 conditions true on the end day" : "PRO gap will be \(gap) trading days (longest wait between steps here)")
     }
 
     // MARK: spelling suggestions for the word being typed (last word of the text)
@@ -147,11 +163,22 @@ struct TimeBackView: View {
         let wrap = { (s: String) in QuickF.parts(s).count > 1 ? "(\(s))" : s }
         let text = pro ? steps.map(wrap).joined(separator: " THEN ") : steps.joined(separator: " + ")
         if pro { FProSettings.gap = gap }
-        let name = "⏪ \(symbol.uppercased()) " + (pro ? "\(steps.count)-step" : "end")
+        let name = "⏪ \(symbol.uppercased()) " + (pro ? "\(steps.count)-step" : "together")
         FormulaDaysCenter.shared.mine.insert(.init(name: name, quick: text), at: 0)
-        FormulaDaysCenter.shared.run(vm, lastDays: max(1, UserDefaults.standard.integer(forKey: "fdays.last") == 0 ? 60 : UserDefaults.standard.integer(forKey: "fdays.last")))
+        let ld = UserDefaults.standard.integer(forKey: "fdays.last")
+        FormulaDaysCenter.shared.run(vm, lastDays: ld == 0 ? 60 : ld)
         openWindow(id: "fdays")
-        sent = "Added to My formulas as “\(name)”: \(text)"
+        sent = "Added to My formulas as “\(name)”: \(text)" + (pro ? "  (PRO gap set to \(gap) days)" : "")
+    }
+
+    /// Chart arrows: each event's start, labelled with its letter.
+    private func mark(_ r: TimeBack.Result) {
+        var ms: [LWChartData.Marker] = []
+        for ci in r.conds.indices { for di in r.days.indices where r.onset(ci, di) {
+            ms.append(LWChartData.Marker(time: r.days[di], text: Self.letter(ci), color: "#FF9800", shape: "arrowUp", info: r.conds[ci]))
+        } }
+        lw.extraMarkers = ms.sorted { $0.time < $1.time }
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: "chart.styleRev") + 1, forKey: "chart.styleRev")   // chart redraws with the arrows
     }
 
     private func run() async {
@@ -159,13 +186,7 @@ struct TimeBackView: View {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
         busy = true; defer { busy = false }
         switch await TimeBack.run(vm, symbol: symbol, end: f.string(from: end), lookback: lookback, conds: conds) {
-        case .success(let r):
-            res = r
-            lw.extraMarkers = r.sequence.enumerated().map { i, s in
-                LWChartData.Marker(time: r.days[s.day], text: "\(i + 1)", color: "#FF9800", shape: "arrowUp", info: r.conds[s.cond])
-            }
-            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: "chart.styleRev") + 1, forKey: "chart.styleRev")   // chart redraws with the arrows
-            playing = true
+        case .success(let r): res = r; mark(r); playing = true
         case .failure(let e): error = e.message
         }
     }
@@ -176,10 +197,25 @@ enum TimeBack {
     struct Result {
         let conds: [String]
         let days: [String]
-        let truth: [[Bool?]]            // condition × day (nil = couldn't be worked out that day)
-        let became: [Int?]              // the day index each became true for its final run up to the end day
-        /// The steps reached, in your order.
-        var sequence: [(cond: Int, day: Int)] { became.enumerated().compactMap { i, d in d.map { (i, $0) } } }
+        let truth: [[Bool?]]            // event × day (nil = couldn't be worked out that day)
+        /// The event began that day: true, and not true the day before (the first day counts if true).
+        func onset(_ c: Int, _ d: Int) -> Bool { truth[c][d] == true && (d == 0 || truth[c][d - 1] != true) }
+        /// Every onset in day order, grouped into episodes: a new one starts after `gap` days with no onset.
+        /// Inside an episode each event is listed once, at its first start.
+        func sequences(gap: Int) -> [[(cond: Int, day: Int)]] {
+            var ons: [(cond: Int, day: Int)] = []
+            for d in days.indices { for c in conds.indices where onset(c, d) { ons.append((c, d)) } }
+            var out: [[(cond: Int, day: Int)]] = []
+            var cur: [(cond: Int, day: Int)] = []
+            var lastDay = -1_000_000
+            for o in ons {
+                if !cur.isEmpty, o.day - lastDay > gap { out.append(cur); cur = [] }
+                if !cur.contains(where: { $0.cond == o.cond }) { cur.append(o) }
+                lastDay = o.day
+            }
+            if !cur.isEmpty { out.append(cur) }
+            return out
+        }
     }
 
     /// Each condition on each of the stock's last `lookback` NSE days up to `end`: that day's saved sheet (sheet
@@ -236,24 +272,6 @@ enum TimeBack {
         let truth: [[Bool?]] = await Task.detached(priority: .userInitiated) {
             forms.map { f in tabs.map { t in t.flatMap { FormulaDaysCenter.evaluate(f, table: $0, label: label) }.map { !$0.isEmpty } } }
         }.value
-        // your list, in your order: condition 1 true on a day, then 2 on that day or later, then 3 …
-        // reach[k][d] = the latest day ≤ d on which step k was reached in order
-        let n = truth.count, D = days.count
-        var reach = [[Int?]](repeating: [Int?](repeating: nil, count: D), count: n)
-        for d in 0..<D {
-            for k in 0..<n {
-                var now = d > 0 ? reach[k][d - 1] : nil
-                if truth[k][d] == true && (k == 0 || reach[k - 1][d] != nil) { now = d }
-                reach[k][d] = now
-            }
-        }
-        // the chain that got furthest by the end day, traced back: each step on the latest day before the next one
-        var became = [Int?](repeating: nil, count: n)
-        if D > 0, let top = (0..<n).last(where: { reach[$0][D - 1] != nil }) {
-            became[top] = reach[top][D - 1]
-            var k = top - 1
-            while k >= 0, let next = became[k + 1] { became[k] = reach[k][next]; k -= 1 }
-        }
-        return .success(Result(conds: conds, days: days, truth: truth, became: became))
+        return .success(Result(conds: conds, days: days, truth: truth))
     }
 }
