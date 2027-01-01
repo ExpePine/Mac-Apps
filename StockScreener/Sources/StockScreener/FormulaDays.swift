@@ -268,7 +268,8 @@ struct FFormula: Identifiable, Hashable {
             await loadCache()
             var result: [String: [String: [String]?]] = [:]
             var prevCross: [String: [Set<String>]] = [:]     // each crossing formula's "A > B" sets on the day before
-            var seqAt: [String: [[String: Int]]] = [:]       // PRO: formula → step → stock → last day index that step was reached
+            var seqAt: [String: [[String: Int]]] = [:]
+            var lastShape = Date.distantPast       // PRO: formula → step → stock → last day index that step was reached
             var lagHist: [String: [String: [String: (String, Double?)]]] = [:]   // day → stock → column → value (for A[n])
             let current = vm.table
             // saved sheets of the days that still need counting load ahead on other cores while a day is counted
@@ -320,6 +321,16 @@ struct FFormula: Identifiable, Hashable {
                     if !lagSpecs.isEmpty, let tt = table {
                         table = Self.addLags(tt, specs: lagSpecs, label: label, day: d, k: k, days: evalDays, hist: &lagHist)
                     }
+                    // the plain formulas of this day: evaluated together off the main thread (the window stays usable)
+                    var plainRes: [String: [String]?] = [:]
+                    if let t = table {
+                        let plain = todo.filter { seqPlan[$0.eff.key] == nil && crossPlan[$0.eff.key] == nil }
+                        let forms = plain.map { hasSheet ? $0.eff : (nseForm[$0.eff.key] ?? $0.eff) }
+                        if !forms.isEmpty {
+                            let rs = await Task.detached(priority: .userInitiated) { Par.map(forms.count) { Self.evaluate(forms[$0], table: t, label: label) } }.value
+                            for (i, p) in plain.enumerated() { plainRes[p.eff.key] = rs[i] ?? nil }
+                        }
+                    }
                     for p in todo {
                         guard let t = table else { result[p.orig.key, default: [:]][d] = .some(nil); continue }
                         if let steps = seqPlan[p.eff.key] {
@@ -362,7 +373,8 @@ struct FFormula: Identifiable, Hashable {
                             result[p.orig.key, default: [:]][d] = .some(keep.sorted())
                             continue
                         }
-                        let r = Self.evaluate(hasSheet ? p.eff : (nseForm[p.eff.key] ?? p.eff), table: t, label: label)
+                        let r: [String]? = plainRes.keys.contains(p.eff.key) ? (plainRes[p.eff.key] ?? nil)
+                            : Self.evaluate(hasSheet ? p.eff : (nseForm[p.eff.key] ?? p.eff), table: t, label: label)
                         if r == nil { why[d + "|" + p.orig.key] = Self.whyNil(hasSheet ? p.eff : (nseForm[p.eff.key] ?? p.eff), table: t) }
                         if !isLive {
                             if cache.count > 150_000 { cache.removeAll() }    // bounded: re-evaluated on demand
@@ -373,7 +385,11 @@ struct FFormula: Identifiable, Hashable {
                     }
                 }
                 progress = Double(k + 1) / Double(evalDays.count)
-                if k % 3 == 0 { counts = Self.shape(result, fs.map(\.orig), evalDays, shownFrom: before.count); await Task.yield() }
+                if Date().timeIntervalSince(lastShape) > 0.5 {              // the table refreshes twice a second, not every day
+                    lastShape = Date()
+                    counts = Self.shape(result, fs.map(\.orig), evalDays, shownFrom: before.count)
+                }
+                await Task.yield()
             }
             counts = Self.shape(result, fs.map(\.orig), evalDays, shownFrom: before.count)
             running = false

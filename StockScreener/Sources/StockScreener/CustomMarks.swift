@@ -16,7 +16,18 @@ struct CustomMark: Codable, Identifiable, Equatable {
     static let shared = CustomMarks()
     @Published private(set) var revision = 0
     @Published private(set) var busy = ""
-    @Published var list: [CustomMark] = [] { didSet { if list != oldValue { save(); cache = [:]; revision += 1 } } }
+    @Published var list: [CustomMark] = [] { didSet { if list != oldValue { save(); listChanged() } } }
+    /// Typing in a formula: wait until you pause (0.8 s) before charts work the marks out again.
+    private var editWork: Task<Void, Never>?
+    private func listChanged() {
+        editWork?.cancel()
+        editWork = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if Task.isCancelled { return }
+            task?.cancel(); busy = ""
+            cache = [:]; revision += 1
+        }
+    }
     weak var vm: ScreenerViewModel?
     private var cache: [String: [String: Set<String>]] = [:]   // symbol → day → ids (as strings) true that day
     func freeMemory() { cache = [:] }
@@ -89,56 +100,60 @@ struct CustomMark: Codable, Identifiable, Equatable {
         let today = one(current)
         busy = sym
         task = Task { @MainActor in
-            var out: [String: Set<String>] = [:]
             let plan = marks.map { m -> (CustomMark, [String], Bool) in
                 let cols = FormulaDaysCenter.columns(of: .formula(CustomMarks.cross(m.formula)?.cond ?? m.formula), headers: headers)
                 return (m, cols.filter { ScreenerViewModel.isDeliveryColumn($0) }, cols.allSatisfy { ScreenerViewModel.isDeliveryColumn($0) })
             }
-            // the delivery columns of every day, worked out off the main thread in one go (was day by day on it)
-            let anyDel = plan.contains { !$0.1.isEmpty }
-            let extras = plan.contains { $0.1.contains { ["STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"].contains($0) } }
-            let perDay: [String: DeliveryColumns] = anyDel ? await Task.detached(priority: .userInitiated) {
-                let days = s.days                                  // 3 cores, one day each
-                let v = Par.map(days.count) { DeliveryColumns.of(s, latestDay: days[$0], extras: extras) }
-                var o: [String: DeliveryColumns] = [:]
-                for (i, d) in days.enumerated() { o[d] = v[i] }
-                return o
-            }.value : [:]
-            if Task.isCancelled { busy = ""; return }
-            var prev: [UUID: Bool] = [:]      // "A crosses B": was A > B on the previous day checked
-            var sheets: [String: SheetTable] = [:]
-            for (k, d) in s.days.enumerated() {
-                if Task.isCancelled { busy = ""; return }
-                for (m, delCols, delOnly) in plan {
-                    var base = today
-                    if !delOnly {
-                        guard stored.contains(d) else { continue }
-                        if sheets[d] == nil {
-                            sheets[d] = await Task.detached(priority: .utility) {
-                                HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) }
-                            }.value.map(one)
+            // everything below runs off the main thread: the window stays responsive while a stock is worked out
+            let (out, errs) = await Task.detached(priority: .userInitiated) { () -> ([String: Set<String>], [UUID: String]) in
+                let anyDel = plan.contains { !$0.1.isEmpty }
+                let extras = plan.contains { $0.1.contains { ["STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"].contains($0) } }
+                let days = s.days
+                let perDay: [DeliveryColumns?] = anyDel ? Par.map(days.count) { DeliveryColumns.of(s, latestDay: days[$0], extras: extras) } : []
+                var out: [String: Set<String>] = [:], errs: [UUID: String] = [:]
+                var prev: [UUID: Bool] = [:]      // "A crosses B": was A > B on the previous day checked
+                var sheets: [String: SheetTable?] = [:]
+                for (k, d) in days.enumerated() {
+                    if Task.isCancelled { break }
+                    for (m, delCols, delOnly) in plan {
+                        var base = today
+                        if !delOnly {
+                            guard stored.contains(d) else { continue }
+                            if sheets[d] == nil { sheets[d] = HistoryStore.load(d).flatMap { ScreenerViewModel.align($0, to: current) }.map(one) }
+                            guard let t = sheets[d] ?? nil else { continue }
+                            base = t
                         }
-                        guard let t = sheets[d] else { continue }
-                        base = t
+                        guard var r = base.rows.first else { continue }
+                        // that day's delivery values into the row
+                        if !delCols.isEmpty, k < perDay.count, let c = perDay[k] {
+                            var cells = r.cells, nums = r.numbers
+                            for n in delCols {
+                                guard let i = base.index(of: n), i < cells.count else { continue }
+                                let v = c.value(n)
+                                cells[i] = v.map { String(format: "%g", $0) } ?? ""; nums[i] = v
+                            }
+                            r = SheetRow(id: r.id, cells: cells, numbers: nums)
+                        }
+                        let t = SheetTable(headers: base.headers, rows: [r], originalHeaders: base.originalHeaders)
+                        do {
+                            var hit: Bool
+                            if let x = CustomMarks.cross(m.formula) {
+                                let now = try Formula.compile(x.cond, table: t).predicate(r)
+                                if let was = prev[m.id] { hit = x.dir > 0 ? (now && !was) : x.dir < 0 ? (!now && was) : now != was } else { hit = false }
+                                prev[m.id] = now
+                            } else {
+                                hit = try Formula.compile(m.formula, table: t).predicate(r)
+                            }
+                            if hit { out[d, default: []].insert(m.id.uuidString) }
+                            errs[m.id] = nil
+                        } catch { errs[m.id] = "\(error)" }
                     }
-                    guard !base.rows.isEmpty else { continue }
-                    let t = delCols.isEmpty ? base : vm.withDeliveryValues(base, asOf: d, only: Set(delCols), pre: perDay[d].map { [sym: $0] } ?? [:])
-                    do {
-                        guard let r = t.rows.first else { continue }
-                        var hit: Bool
-                        if let x = CustomMarks.cross(m.formula) {
-                            let now = try Formula.compile(x.cond, table: t).predicate(r)
-                            if let was = prev[m.id] { hit = x.dir > 0 ? (now && !was) : x.dir < 0 ? (!now && was) : now != was } else { hit = false }
-                            prev[m.id] = now
-                        } else {
-                            hit = try Formula.compile(m.formula, table: t).predicate(r)
-                        }
-                        if hit { out[d, default: []].insert(m.id.uuidString) }
-                        errors[m.id] = nil
-                    } catch { errors[m.id] = "\(error)" }
                 }
-                if k % 25 == 0 { await Task.yield() }
-            }
+                return (out, errs)
+            }.value
+            if Task.isCancelled { busy = ""; return }
+            for (k, v) in errs { errors[k] = v }
+            for m in marks where errs[m.id] == nil { errors[m.id] = nil }
             cache[sym] = out
             if cache.count > 40 { cache = [sym: out] }
             busy = ""

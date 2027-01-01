@@ -421,7 +421,7 @@ final class ScreenerViewModel: ObservableObject {
         if Airplane.on {
             if !hasData || force, let d = HistoryStore.days().last, let raw = HistoryStore.load(d),
                let t = try? SheetService.parse(raw).table {
-                setTable(t); adoptColumnSpelling()
+                await setTableNow(t); adoptColumnSpelling()
             }
             errorMessage = nil; lastFetchFailed = false
             return
@@ -475,7 +475,7 @@ final class ScreenerViewModel: ObservableObject {
                     : ("Downloaded at \(now.formatted(date: .omitted, time: .standard)) — Google's copy is identical to what's shown (unchanged since \((freshness.lastChangedAt ?? now).formatted(date: .omitted, time: .shortened)))", false, now)
             }
             if contentChanged || !hasData || force {
-                setTable(result.table)
+                await setTableNow(result.table)
                 adoptColumnSpelling()
             }
 
@@ -909,19 +909,40 @@ final class ScreenerViewModel: ObservableObject {
         })
     }
 
+    /// Rebuilds the table without holding up the screen: the steps run one at a time with the main thread handed
+    /// back between them (clicks, scrolling and typing go through), a newer rebuild cancels an older one, and the
+    /// result is published once at the end.
     private func setTable(_ downloaded: SheetTable) {
         rebuildWork?.cancel(); rebuildWork = nil          // this rebuild covers any that was waiting
         rawTable = downloaded
+        buildTask?.cancel()
+        buildTask = Task { @MainActor in await buildTable(downloaded) }
+    }
+    /// Same, for callers that need the new table before going on (alerts after a download).
+    private func setTableNow(_ downloaded: SheetTable) async {
+        setTable(downloaded)
+        await buildTask?.value
+    }
+    private var buildTask: Task<Void, Never>?
+
+    private func buildTable(_ downloaded: SheetTable) async {
         // each step timed for the Profiler window
         let P = Profiler.shared
-        let t0 = P.measure("Table · manual symbols") { withManualSymbols(downloaded.renamed(with: settings.columnAliases)) }
-        let t1 = P.measure("Table · delivery columns") { withDeliveryColumns(t0) }
-        let t2 = P.measure("Table · Pine columns") { withPineColumns(t1) }
-        let t3 = P.measure("Table · intraday columns") { withIntradayColumns(t2) }
-        let t4 = P.measure("Table · price T3 columns") { withSlopeColumns(withShapeColumn(withPriceT3Columns(t3))) }
-        let t5 = P.measure("Table · earnings columns") { withEarningsColumns(t4) }
-        let base = P.measure("Table · scores") { withScores(t5) }
-        let newTable = P.measure("Table · weights") { withWeights(base) }
+        func step(_ name: String, _ f: () -> SheetTable) async -> SheetTable? {
+            await Task.yield()                            // let the UI in between steps
+            if Task.isCancelled { return nil }
+            return P.measure(name, f)
+        }
+        guard let t0 = await step("Table · manual symbols", { withManualSymbols(downloaded.renamed(with: settings.columnAliases)) }),
+              let t1 = await step("Table · delivery columns", { withDeliveryColumns(t0) }),
+              let t2 = await step("Table · Pine columns", { withPineColumns(t1) }),
+              let t3 = await step("Table · intraday columns", { withIntradayColumns(t2) }),
+              let t4 = await step("Table · price T3 columns", { withSlopeColumns(withShapeColumn(withPriceT3Columns(t3))) }),
+              let t5 = await step("Table · earnings columns", { withEarningsColumns(t4) }),
+              let base = await step("Table · scores", { withScores(t5) }),
+              let newTable = await step("Table · weights", { withWeights(base) }) else { return }
+        await Task.yield()
+        if Task.isCancelled { return }
         table = newTable
         if let c = importSortColumn, c >= newTable.headers.count { importSortColumn = nil }
         painter = makePainter(newTable)
