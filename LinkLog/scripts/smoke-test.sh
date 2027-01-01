@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Usage: scripts/smoke-test.sh [path to LinkLog.app]
 # Starts the built app with one made-up capture waiting, and checks that it was read and stored.
 # For CI only: it refuses to run where LinkLog already has data.
 set -euo pipefail
@@ -7,7 +8,7 @@ ROOT="$HOME/Library/Application Support/LinkLog"
 [ ! -e "$ROOT" ] || { echo "error: $ROOT already exists"; exit 1; }
 
 # First start: the sandboxed app must be able to create its shared folder itself.
-open -n "$PWD/dist/LinkLog.app"
+open -n "${1:-$PWD/dist/LinkLog.app}"
 for _ in $(seq 1 30); do [ -d "$ROOT/Screenshots" ] && break; sleep 1; done
 [ -d "$ROOT/Screenshots" ] || { echo "error: the app did not create its folder"; exit 1; }
 
@@ -29,7 +30,7 @@ mv "$ROOT/Inbox/tmp" "$ROOT/Inbox/$ID.json"
 for _ in $(seq 1 60); do [ -f "$ROOT/library.json" ] && break; sleep 1; done
 [ -f "$ROOT/library.json" ] || { echo "error: the capture was not imported"; exit 1; }
 sleep 3
-screencapture -x dist/app.png || true
+mkdir -p dist; screencapture -x dist/app.png || true
 python3 - "$ROOT/library.json" <<'PY'
 import json, sys
 c = json.load(open(sys.argv[1]))[0]
