@@ -51,7 +51,7 @@ function personView(tab, s) {
 /** One screenshot of the part of the page you can see, only when you press the button. The page itself is never read or changed. */
 function captureView(tab) {
   const note = h('input', { placeholder: 'Note (optional)', 'aria-label': 'Note for this capture', maxLength: 500 });
-  const kind = h('select', { 'aria-label': 'What this page is' }, [['', 'Detect from page'], ...Object.entries(Shots.KINDS)].map(([v, t]) => h('option', { value: v }, t)));
+  const kind = h('select', { 'aria-label': 'What this page is' }, [['', 'Detect type'], ...Object.entries(Shots.KINDS)].map(([v, t]) => h('option', { value: v }, t)));
   const go = async () => {
     btn.disabled = true;
     try {

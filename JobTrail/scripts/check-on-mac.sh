@@ -44,6 +44,10 @@ sys.exit(not (s["kind"] == "post" and [e["name"] for e in s["entries"]] == ["Ana
 PY
 [ "$(ls "$DATA/Screenshots" | wc -l)" -eq 1 ] && [ -z "$(ls "$DATA/Inbox")" ] && ok "its picture is kept and the inbox is empty" || bad "its picture is kept and the inbox is empty"
 
+echo "== LinkLog's library"
+LL="$HOME/Library/Application Support/LinkLog"; mkdir -p "$LL/Screenshots"; cp test/sample-feed.png "$LL/Screenshots/LL1.png"; echo '[{"name":"Ana"}]' > "$LL/library.json"
+swiftc App/Shots.swift App/Search.swift Shared/Store.swift test/linklog/main.swift -o build/linklog-test && build/linklog-test && [ -f "$LL/Screenshots/LL1.png" ] && ok "LinkLog's lists and pictures are copied, and its own stay" || bad "LinkLog's lists and pictures are copied, and its own stay"
+
 echo "== A copied post link"
 open -a Safari; sleep 6
 printf 'https://www.linkedin.com/in/not-a-post/' | pbcopy; sleep 3
