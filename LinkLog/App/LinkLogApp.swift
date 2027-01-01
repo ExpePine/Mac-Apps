@@ -10,5 +10,6 @@ struct LinkLogApp: App {
                 .environmentObject(store)
                 .frame(minWidth: 860, minHeight: 520)
         }
+        Settings { SettingsView().environmentObject(store) }
     }
 }

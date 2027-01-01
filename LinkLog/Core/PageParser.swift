@@ -51,7 +51,7 @@ public enum PageParser {
     // MARK: Posts
 
     /// Post headers carry an age such as "2d •" or "3w • Edited •".
-    private static let agePattern = #"^(\d{1,2}(?:mo|yr|[smhdwy])|now)\s*(?:$|[•·.]|edited)"#
+    private static let agePattern = #"^(\d{1,2}(?:mo|yr|[smhdwy])|now)\s*(?:$|[•·.*–—-]|edited)"# // text recognition can turn the dot into a dash
     private static let degreePattern = #"[•·]\s*(1st|2nd|3rd\+?|Following|You)\b"#
 
     static func posts(_ lines: [TextLine]) -> [Entry] {
@@ -71,7 +71,7 @@ public enum PageParser {
             }
             guard !header.isEmpty else { continue } // comment ages and stray numbers
 
-            var entry = Entry(when: capture(anchor.text, agePattern) ?? "")
+            var entry = Entry(when: (capture(anchor.text, agePattern) ?? "").lowercased())
             let nameIndex = header.firstIndex { matches($0.text, degreePattern) } ?? 0
             entry.degree = capture(header[nameIndex].text, degreePattern) ?? ""
             entry.name = nameOnly(header[nameIndex].text)

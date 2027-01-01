@@ -36,11 +36,12 @@ targets:
     entitlements:
       path: Support/LinkLog.entitlements
       properties:
-        # Sandboxed with no network access. The one shared folder is how the extension passes
+        # Sandboxed. Network access is for Groq. The one shared folder is how the extension passes
         # captures to the app; App Groups would need a developer account.
         com.apple.security.app-sandbox: true
         com.apple.security.temporary-exception.files.home-relative-path.read-write:
           - /Library/Application Support/LinkLog/
+        com.apple.security.network.client: true
         com.apple.security.files.user-selected.read-write: true   # CSV export
     settings:
       base:

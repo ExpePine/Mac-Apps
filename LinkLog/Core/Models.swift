@@ -96,8 +96,15 @@ public struct Capture: Codable, Equatable, Identifiable, Sendable {
     public var note: String
     public var imageFile: String
     public var entries: [Entry]
+    /// Text read on this Mac, with positions.
     public var lines: [TextLine]
-    /// Set when text recognition failed, so the user can see it and retry.
+    /// Groq's reading, once it arrives.
+    public var summary = ""
+    public var topics: [String] = []
+    public var text = ""
+    public var kindChosen = false
+    public var waitingForGroq = false
+    /// Set when reading failed, so the user can see it and retry.
     public var problem: String?
 
     public init(id: UUID, capturedAt: Date, url: String, pageTitle: String, kind: CaptureKind,
@@ -123,12 +130,12 @@ public struct Capture: Codable, Equatable, Identifiable, Sendable {
         return cleaned.isEmpty ? kind.label : cleaned
     }
 
-    public var recognisedText: String { lines.map(\.text).joined(separator: "\n") }
+    public var recognisedText: String { text.isEmpty ? lines.map(\.text).joined(separator: "\n") : text }
 
     public func matches(_ query: String) -> Bool {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return true }
-        var parts = [pageTitle, url, note, recognisedText]
+        var parts = [pageTitle, url, note, summary, recognisedText] + topics
         for e in entries { parts += [e.name, e.headline, e.detail] }
         let haystack = parts.joined(separator: "\n").lowercased()
         return words.allSatisfy { haystack.contains($0) }

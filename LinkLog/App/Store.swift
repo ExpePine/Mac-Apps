@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 
@@ -8,6 +9,18 @@ final class Store: ObservableObject {
     @Published private(set) var isImporting = false
     @Published var problem: String?
 
+    /// Shown in the window while captures wait for Groq.
+    @Published private(set) var groqStatus: String?
+    @Published private(set) var hasKey = Keychain.load() != nil
+    @Published var useGroq = UserDefaults.standard.object(forKey: "useGroq") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(useGroq, forKey: "useGroq"); pausedUntil = .distantPast }
+    }
+    @Published var model = UserDefaults.standard.string(forKey: "groqModel") ?? GroqReader.defaultModel {
+        didSet { UserDefaults.standard.set(model, forKey: "groqModel") }
+    }
+
+    private var pausedUntil = Date.distantPast
+    private var isReading = false
     private var library: Library?
     private var inbox: Inbox?
     private var timer: Timer?
@@ -23,7 +36,10 @@ final class Store: ObservableObject {
         }
         // A light check of one small folder; it also picks up captures made while the app was closed.
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.importPending() }
+            Task { @MainActor in
+                await self?.importPending()
+                await self?.readWaiting()
+            }
         }
         Task { await importPending() }
     }
@@ -42,21 +58,77 @@ final class Store: ObservableObject {
             catch { failure = "Text couldn't be read: \(error.localizedDescription)" }
 
             let kind = item.requestedKind ?? PageParser.kind(forURL: item.url)
-            let capture = Capture(
+            var capture = Capture(
                 id: item.id, capturedAt: item.capturedAt, url: item.url, pageTitle: item.pageTitle, kind: kind,
                 note: item.note, imageFile: item.imageFile,
                 entries: PageParser.entries(kind: kind, pageTitle: item.pageTitle, lines: lines),
                 lines: lines, problem: failure)
+            capture.kindChosen = item.requestedKind != nil
+            capture.waitingForGroq = true
             guard change({ try $0.add(capture, imageAt: inbox.imageURL(item)) }) else { return }
             inbox.remove(item)
         }
     }
 
-    func update(_ capture: Capture) { change { try $0.update(capture) } }
+    /// Sends waiting captures to Groq, oldest first, one at a time.
+    func readWaiting() async {
+        guard !isReading, useGroq, Date() >= pausedUntil,
+              let next = captures.last(where: \.waitingForGroq), let key = Keychain.load() else {
+            if !useGroq || !captures.contains(where: \.waitingForGroq) { groqStatus = nil }
+            return
+        }
+        isReading = true
+        defer { isReading = false }
+        groqStatus = "Groq is reading \(captures.filter(\.waitingForGroq).count) waiting"
+
+        var result = next
+        do {
+            guard let image = imageURL(next) else { return }
+            result.apply(try await GroqClient.read(image: image, capture: next, model: model, key: key))
+        } catch GroqError.busy(let wait) {
+            pause(wait, "Groq's limit is reached. Trying again")
+            return
+        } catch GroqError.badKey {
+            pausedUntil = .distantFuture // until a new key is saved
+            groqStatus = GroqError.badKey.errorDescription
+            return
+        } catch is URLError {
+            pause(60, "Groq can't be reached. Trying again")
+            return
+        } catch {
+            result.waitingForGroq = false
+            result.problem = error.localizedDescription + " The details below were read on this Mac."
+        }
+        // Skip if the capture was edited or deleted in the meantime.
+        if captures.first(where: { $0.id == next.id }) == next { change { try $0.update(result) } }
+    }
+
+    private func pause(_ seconds: TimeInterval, _ reason: String) {
+        pausedUntil = Date().addingTimeInterval(seconds)
+        groqStatus = "\(reason) at \(pausedUntil.formatted(date: .omitted, time: .shortened))."
+    }
+
+    func saveKey(_ key: String) {
+        do {
+            try Keychain.save(key)
+            hasKey = Keychain.load() != nil
+            pausedUntil = .distantPast
+            groqStatus = nil
+        } catch {
+            problem = "The key couldn't be saved: \(error.localizedDescription)"
+        }
+    }
+
+    /// The user's own edits win over a reading that hasn't arrived yet.
+    func save(_ edited: Capture) {
+        var capture = edited
+        capture.waitingForGroq = false
+        change { try $0.update(capture) }
+    }
 
     func delete(_ id: UUID) { change { try $0.delete(id) } }
 
-    /// Reads the saved screenshot again, replacing the entries.
+    /// Reads the saved screenshot again, replacing the details.
     func reprocess(_ capture: Capture) async {
         guard let image = imageURL(capture) else { return }
         var updated = capture
@@ -64,10 +136,16 @@ final class Store: ObservableObject {
             updated.lines = try await TextRecognizer.lines(in: image)
             updated.entries = PageParser.entries(kind: updated.kind, pageTitle: updated.pageTitle, lines: updated.lines)
             updated.problem = nil
+            updated.summary = ""
+            updated.topics = []
+            updated.text = ""
+            updated.kindChosen = true
+            updated.waitingForGroq = true
         } catch {
             updated.problem = "Text couldn't be read: \(error.localizedDescription)"
         }
-        update(updated)
+        change { try $0.update(updated) }
+        await readWaiting()
     }
 
     func imageURL(_ capture: Capture) -> URL? { library?.imageURL(capture) }

@@ -1,6 +1,6 @@
 # LinkLog
 
-A Safari extension and a Mac app. Press **Capture** in Safari on a LinkedIn page. The extension takes one screenshot of the part you can see, and the app reads the text and files it as a post, profile, connection or other type.
+A Safari extension and a Mac app. Press **Capture** in Safari on a LinkedIn page. The extension takes one screenshot of the part you can see. The app sends it to Groq, which reads the text, and files it as a post, profile, connection or other type.
 
 ## Install
 
@@ -10,6 +10,7 @@ You need macOS 13 or later. No Apple Developer account is needed.
 2. Open the app once. It isn't notarized, so macOS blocks it the first time. Go to **System Settings > Privacy & Security** and click **Open Anyway**.
 3. In Safari, go to **Settings > Advanced** and turn on "Show features for web developers". Then open the **Developer** tab and turn on "Allow unsigned extensions". Safari turns this off each time it quits, so repeat it after a restart.
 4. In **Settings > Extensions**, turn on **LinkLog Capture**.
+5. In LinkLog, open **LinkLog > Settings** and paste your own [Groq API key](https://console.groq.com/keys).
 
 To build it yourself on a Mac with Xcode, run `scripts/build-dmg.sh`.
 
@@ -32,13 +33,21 @@ In the app you can search, filter by type, correct details, read a screenshot ag
 | Company | Name |
 | Messages, notifications, jobs, other | Full text only, searchable |
 
-Sorting expects LinkedIn in English. It was written from general knowledge of the layout and has not been tried on real pages, so expect to tune it in `Core/PageParser.swift`. The screenshot and all recognised text are always kept.
+Groq also adds a short summary and topics.
+
+LinkLog first reads the text on your Mac, so a capture is usable at once, then replaces that with Groq's reading. If Groq is busy, out of free quota or unreachable, it waits and tries again. Edits you save before Groq answers are kept.
+
+The model is `qwen/qwen3.8-27b`, the image model Groq's docs listed on 1 January 2027. Its published limits were 10 requests a minute, 100 a day and 8,000 tokens a minute, so expect about one or two captures a minute. Groq retires models often; change the name in Settings if it stops working.
+
+The on-device sorting expects LinkedIn in English. It was written from general knowledge of the layout and has not been tried on real pages, so expect to tune it in `Core/PageParser.swift`. The screenshot and all recognised text are always kept.
 
 ## Privacy
 
 - Nothing is captured until you press Capture.
 - The extension doesn't read or change the page's code. It uses the screenshot, page title and address.
-- Text is read on your Mac. Neither program has permission to use the network.
+- Each screenshot is sent to Groq, including anything private in it, such as messages. Turn this off in LinkLog's Settings to read text on your Mac only.
+- Groq says it doesn't keep requests by default but may log them for up to 30 days to investigate errors or abuse. You can opt out in its Data Controls settings. See [its data page](https://console.groq.com/docs/your-data).
+- Your Groq key is stored in the Mac's Keychain, not in this repository. The extension never sees it.
 - Captures are stored unencrypted in `~/Library/Application Support/LinkLog`.
 
 ## LinkedIn's rules

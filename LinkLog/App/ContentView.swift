@@ -14,6 +14,13 @@ struct ContentView: View {
         store.captures.filter { (filter == nil || $0.kind == filter) && $0.matches(query) }
     }
 
+    private var notice: String? {
+        if store.useGroq && !store.hasKey {
+            return "Add your Groq API key in LinkLog > Settings. Until then, text is read on this Mac only."
+        }
+        return store.groqStatus
+    }
+
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
@@ -22,6 +29,13 @@ struct ContentView: View {
                     ForEach(CaptureKind.allCases) { Text($0.label).tag(CaptureKind?.some($0)) }
                 }
                 .padding(10)
+                if let notice {
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding([.horizontal, .bottom], 10)
+                }
                 List(shown, selection: $selection) { CaptureRow(capture: $0) }
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 300)
@@ -107,6 +121,10 @@ private struct CaptureDetail: View {
                 }
                 .frame(maxWidth: 260)
                 TextField("Note", text: $draft.note)
+                if !saved.summary.isEmpty { Text(saved.summary).textSelection(.enabled) }
+                if !saved.topics.isEmpty {
+                    Text("Topics: " + saved.topics.joined(separator: ", ")).foregroundStyle(.secondary)
+                }
                 ForEach($draft.entries) { EntryEditor(entry: $0) }
                 DisclosureGroup("All recognised text") {
                     Text(saved.recognisedText.isEmpty ? "No text found." : saved.recognisedText)
@@ -119,7 +137,7 @@ private struct CaptureDetail: View {
         .navigationTitle(saved.title)
         .onChange(of: saved) { draft = $0 } // after saving or reading again
         .toolbar {
-            Button("Save changes") { store.update(draft) }
+            Button("Save changes") { store.save(draft) }
                 .keyboardShortcut("s")
                 .disabled(draft == saved)
             Button("Read again") { Task { await store.reprocess(draft) } }

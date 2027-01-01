@@ -23,7 +23,7 @@ let feed = [
     L("We shipped the new release.", 0.32, 0.24), L("Thanks to the whole team!", 0.32, 0.26), L("...more", 0.33, 0.28),
     L("1,204", 0.34, 0.40), L("48 comments • 6 reposts", 0.50, 0.40),
     L("Like", 0.35, 0.44), L("Comment", 0.42, 0.44), L("Repost", 0.49, 0.44), L("Send", 0.56, 0.44),
-    L("Sample Ltd", 0.36, 0.52), L("12,345 followers", 0.36, 0.54), L("3w •", 0.36, 0.56),
+    L("Sample Ltd", 0.36, 0.52), L("12,345 followers", 0.36, 0.54), L("3W-", 0.36, 0.56),
     L("We have 20 comments on the draft", 0.32, 0.60), L("Bo Sample and 37 others", 0.34, 0.70),
     L("Like Comment Repost Send", 0.35, 0.74)
 ]
@@ -98,6 +98,38 @@ expect((try? Library(folder: libraryFolder)) == nil, true)
 expect(Library.csvField("=SUM(A1)"), "\"'=SUM(A1)\"")
 expect(Library.csvField("say \"hi\""), "\"say \"\"hi\"\"\"")
 try? FileManager.default.removeItem(at: temp)
+
+// Groq request and answer
+let body = try JSONSerialization.jsonObject(with: GroqReader.body(jpeg: Data([1, 2, 3]), model: "m", pageTitle: "T", kind: .post)) as! [String: Any]
+expect(body["model"] as? String, "m")
+let parts = (body["messages"] as! [[String: Any]])[1]["content"] as! [[String: Any]]
+expect((parts[1]["image_url"] as? [String: String])?["url"], "data:image/jpeg;base64,AQID")
+
+func answer(_ content: String, finish: String = "stop") -> Data {
+    try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": content], "finish_reason": finish]]])
+}
+let good = #"{"type":"profile","summary":"S","topics":["a"],"text":"all","entries":[{"name":"Ana","headline":"H","detail":"","when":"","degree":"1st","reactions":null,"comments":2,"reposts":null}]}"#
+func groq(_ status: Int, _ data: Data, retry: String? = nil) -> GroqError? {
+    do { _ = try GroqReader.reading(status: status, retryAfter: retry, data: data); return nil } catch { return error as? GroqError }
+}
+let reading = try GroqReader.reading(status: 200, retryAfter: nil, data: answer(good))
+var updated = saved
+updated.waitingForGroq = true
+updated.apply(reading)
+expect(updated.kind, .profile)
+expect(updated.entries.map(\.comments), [2])
+expect(updated.recognisedText, "all")
+expect(updated.waitingForGroq, false)
+updated = saved
+updated.kindChosen = true
+updated.apply(reading)
+expect(updated.kind, .post)
+expect(groq(401, Data()), .badKey)
+expect(groq(429, Data(), retry: "17"), .busy(17))
+expect(groq(503, Data()), .busy(60))
+expect(groq(400, Data(#"{"error":{"message":"no such model"}}"#.utf8)), .refused("no such model"))
+expect(groq(200, answer("not json")), .badReply)
+expect(groq(200, answer("{", finish: "length")), .tooLong)
 
 print(failures == 0 ? "All checks passed" : "\(failures) checks failed")
 exit(failures == 0 ? 0 : 1)

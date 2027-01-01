@@ -48,12 +48,13 @@ public struct Library {
     public static func csv(_ captures: [Capture]) -> String {
         let dates = ISO8601DateFormatter()
         var rows = [["Captured", "Type", "Name", "Headline", "Degree", "When", "Text",
-                     "Reactions", "Comments", "Reposts", "Note", "Page", "URL"]]
+                     "Reactions", "Comments", "Reposts", "Summary", "Topics", "Note", "Page", "URL"]]
         for c in captures {
             for e in c.entries.isEmpty ? [Entry(detail: c.recognisedText)] : c.entries {
                 rows.append([dates.string(from: c.capturedAt), c.kind.label, e.name, e.headline, e.degree, e.when,
                              e.detail, e.reactions.map(String.init) ?? "", e.comments.map(String.init) ?? "",
-                             e.reposts.map(String.init) ?? "", c.note, c.pageTitle, c.url])
+                             e.reposts.map(String.init) ?? "", c.summary,
+                             c.topics.joined(separator: "; "), c.note, c.pageTitle, c.url])
             }
         }
         return rows.map { $0.map(csvField).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
