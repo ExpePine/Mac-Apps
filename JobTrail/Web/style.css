@@ -50,6 +50,11 @@ main#app{padding:28px 36px 56px;max-width:1120px;width:100%;margin:0 auto;displa
 #drawer header{display:grid;grid-template-columns:36px 1fr auto;gap:12px;align-items:start}#drawer h2{font-size:17px}#drawer section{display:grid;gap:8px}#drawer h3{margin:0;font-size:12px;font-weight:500;color:var(--muted)}
 #drawer .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}#drawer .seg button{padding:4px 6px;font-size:12px;white-space:normal}.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.facts b{display:block;font-weight:600}.said{white-space:pre-wrap;background:var(--offbg);border-radius:10px;padding:10px 12px}
 .mini{display:flex;justify-content:space-between;gap:10px;align-items:center}
+#app>.seg{justify-self:start}.found{padding:8px 0}.found small{display:block}.list .found{border-bottom:1px solid var(--line);padding:10px 8px}
+.jd{white-space:pre-wrap;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}.jd.short{max-height:220px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
+mark{background:var(--waitbg);color:inherit;border-radius:3px}#drawer.wide{width:min(680px,calc(100vw - 20px))}#drawer.wide .jd{font-size:15px;line-height:1.55}
+#pick{position:fixed;z-index:6;box-shadow:var(--shadow)}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}.chip{border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;gap:12px;align-content:space-between}.chip p{white-space:pre-wrap;overflow-wrap:anywhere}.chip .line{align-items:baseline}
 /* chart */
 #chart svg{display:block;width:100%;height:auto}#chart text{fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}.grid{stroke:var(--line)}.limit{stroke:var(--text);stroke-dasharray:4 4}.bar{fill:var(--bar)}.hit{fill:transparent}.hit:hover,.hit:focus{fill:var(--text);fill-opacity:.06;outline:none}
 #tip{position:fixed;z-index:7;pointer-events:none;background:var(--text);color:var(--bg);border-radius:7px;padding:6px 10px;font-size:12px;transform:translateY(-100%)}

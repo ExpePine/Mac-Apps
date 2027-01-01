@@ -2,7 +2,7 @@
 # Builds Job Trail.app (Apple silicon + Intel) with its Safari extension inside, ad-hoc signs it and packs dist/JobTrail.dmg.
 # Usage: scripts/build-dmg.sh [version] [build-number]. Needs macOS with Xcode; fetches XcodeGen if it's missing.
 set -euo pipefail
-VERSION="${1:-2.0.0}"; BUILD_NUMBER="${2:-1}"
+VERSION="${1:-2.1.0}"; BUILD_NUMBER="${2:-1}"
 cd "$(dirname "$0")/.."
 rm -rf dist build; mkdir -p dist build
 XCODEGEN="$(command -v xcodegen || true)"

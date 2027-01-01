@@ -52,6 +52,32 @@
     return clicked;
   }
 
+  /** Text of a piece of HTML, one line per paragraph or bullet. */
+  function htmlText(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    if (!doc.body.firstElementChild && /&lt;|<\w/.test(html)) return htmlText(doc.body.textContent);
+    for (const li of doc.querySelectorAll('li')) li.prepend('• ');
+    for (const el of doc.querySelectorAll('p, div, li, br, h1, h2, h3, h4, h5, h6, ul, ol, tr')) el.after('\n');
+    return Core.tidy(doc.body.textContent);
+  }
+  const JD_NAUKRI = '[class*="job-desc-container"], [class*="dang-inner-html"], [class*="job-desc"]';
+  const JD_OTHER = '[id*="job-description" i], [class*="job-description" i], [id*="jobdescription" i], [class*="jobdescription" i], [itemprop="description"]';
+  /** The whole job description, as shown on the page or as the page describes itself to search engines. */
+  function description() {
+    const onPage = [...document.querySelectorAll(onNaukri ? JD_NAUKRI : JD_OTHER)].filter(shown).map((el) => Core.tidy(el.innerText)).sort((a, b) => b.length - a.length)[0] || '';
+    const found = postings(), ld = found.length === 1 && !(moved && found[0].title === firstLd) ? found[0] : null;
+    const fromLd = typeof ld?.description === 'string' ? htmlText(ld.description) : '';
+    return onPage.length >= fromLd.length * 0.7 ? onPage : fromLd;
+  }
+  let jdSent = '';
+  function sendJd() {
+    // Wait until this job has been recorded, and until an in-page move has replaced the old job's text.
+    if (!job || job.newVisit || Date.now() - job.opened < (moved ? 3000 : 1500)) return;
+    const text = description();
+    if (text.length >= 80 && text !== jdSent) { jdSent = text; send({ type: 'jd', key: job.key, text }); }
+  }
+  api.runtime.onMessage.addListener((m, sender, reply) => { if (m?.type !== 'selection') return false; reply(String(getSelection())); return false; });
+
   function jobNow() {
     const u = location.href;
     if (onNaukri) return Core.naukriId(u) ? { key: Core.jobKey(u), site: 'Naukri' } : null;
@@ -72,7 +98,7 @@
   }
   function closeJob() {
     if (job && seconds) send({ type: 'job', seconds, job: { key: job.key, site: job.site, url: job.url, newVisit: job.newVisit } });
-    job = null; seconds = 0; sent = ''; clicked = null;
+    job = null; seconds = 0; sent = ''; clicked = null; jdSent = '';
   }
   function naukriConfirmation() {
     if (!onNaukri || !/^\/myapply\//i.test(location.pathname)) return;
@@ -82,7 +108,7 @@
     if (ids.length === 1 && /successfully applied|applied successfully/i.test(msg)) send({ type: 'naukriApplied', id: ids[0] });
   }
 
-  let confirmed = '';
+  let confirmed = '', ticks = 0;
   function tick() {
     const now = Date.now(), gap = Math.min(now - last, 2000) / 1000;
     last = now;
@@ -98,6 +124,7 @@
     if (job && document.visibilityState === 'visible' && document.hasFocus() && now - active < IDLE) seconds += gap;
     if (confirmed !== href && document.querySelector('.apply-message, .apply-status-header')) { confirmed = href; naukriConfirmation(); }
     flush(false);
+    if (++ticks % 3 === 0) sendJd();
   }
   const seen = () => { active = Date.now(); };
   for (const e of ['mousemove', 'scroll', 'keydown', 'pointerdown', 'wheel', 'focus']) addEventListener(e, seen, { passive: true, capture: true });

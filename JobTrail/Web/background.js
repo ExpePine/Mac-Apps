@@ -1,7 +1,7 @@
 'use strict';
 const api = globalThis.browser ?? globalThis.chrome;
 const LIMIT_PAGE = api.runtime.getURL('limit.html');
-const KEYS = ['jobs', 'posts', 'feed', 'feedSince', 'settings', 'sites', 'people', 'invites', 'companies', 'lastImport', 'lastOp', 'noticeFor', 'pendingSite'];
+const KEYS = [...Actions.DATA, 'feedSince', 'lastOp', 'noticeFor', 'pendingSite'];
 
 // Every change goes through one queue, so two tabs can't overwrite each other.
 let queue = Promise.resolve();
@@ -89,7 +89,7 @@ async function finishSite() {
   const { pendingSite: p } = await api.storage.local.get('pendingSite');
   if (!p || Core.isLinkedIn(`https://${p.host}/`) || !(await api.permissions.contains({ origins: origins(p.host) }))) return false;
   await change((s) => { (s.sites ||= {})[p.host] = { host: p.host, name: p.name, pattern: p.pattern }; s.pendingSite = null; });
-  await registerSites();
+  await registerSites(); await makeMenus();
   if (p.tabId != null) await api.scripting.executeScript({ target: { tabId: p.tabId }, files: ['core.js', 'jobs.js'] }).catch(() => {});
   return true;
 }
@@ -100,16 +100,28 @@ registerSites().catch((e) => console.error('Job Trail', e));
 api.scripting.unregisterContentScripts({ ids: ['linkedin'] }).catch(() => {});
 function flash(text) { api.action.setBadgeText({ text }); setTimeout(() => checkFeed().then(() => api.action.getBadgeText({})).then((t) => { if (t === text) api.action.setBadgeText({ text: '' }); }), 2500); }
 
-// ---- Right-click menu on LinkedIn ----
-api.contextMenus.removeAll(() => {
-  api.contextMenus.create({ id: 'save-post', title: 'Save this LinkedIn post', contexts: ['page', 'link', 'selection'], documentUrlPatterns: ['*://*.linkedin.com/*'] }, () => void api.runtime.lastError);
-});
+// ---- Right-click menus ----
+async function makeMenus() {
+  const { sites = {} } = await api.storage.local.get('sites');
+  const jobs = ['*://*.naukri.com/*', ...Object.keys(sites).filter((h) => !Core.isLinkedIn(`https://${h}/`)).flatMap(origins)];
+  const quiet = () => void api.runtime.lastError;
+  api.contextMenus.removeAll(() => {
+    api.contextMenus.create({ id: 'save-post', title: 'Save this LinkedIn post', contexts: ['page', 'link', 'selection'], documentUrlPatterns: ['*://*.linkedin.com/*'] }, quiet);
+    api.contextMenus.create({ id: 'save-chip', title: 'Save to JD chips', contexts: ['selection'], documentUrlPatterns: jobs }, quiet);
+  });
+}
+makeMenus().catch((e) => console.error('Job Trail', e));
 api.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== 'save-post') return;
-  const fromPage = Core.postUrl(info.pageUrl);
-  const link = Core.postUrl(info.linkUrl || '') || fromPage;
-  const title = link && link === fromPage ? Core.linkedInTitle(tab?.title) : '';
-  const saved = await change((s) => { const p = Core.savePost(s, { url: link, title, text: info.selectionText || '' }, Date.now()); return !!p; });
+  let saved = false;
+  if (info.menuItemId === 'save-post') {
+    const fromPage = Core.postUrl(info.pageUrl), link = Core.postUrl(info.linkUrl || '') || fromPage;
+    const title = link && link === fromPage ? Core.linkedInTitle(tab?.title) : '';
+    saved = await change((s) => !!Core.savePost(s, { url: link, title, text: info.selectionText || '' }, Date.now()), ['posts']);
+  } else if (info.menuItemId === 'save-chip') {
+    // Ask the page for the selection, because the menu's own copy loses the line breaks.
+    const text = tab?.id != null ? (await api.tabs.sendMessage(tab.id, { type: 'selection' }).catch(() => null)) || info.selectionText : info.selectionText;
+    saved = await change((s) => { const u = info.pageUrl || tab?.url || ''; return !!Core.saveChip(s, { text, job: Core.jobKey(u, Core.siteFor(s.sites, u) || { host: 'naukri.com' }) }, Date.now()); }, ['chips', 'jobs', 'sites']);
+  }
   flash(saved ? '✓' : '?');
 });
 
@@ -117,15 +129,17 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
 const fromPages = { // the only messages a web page's script may send
   site: (m, sender) => api.storage.local.get('sites').then(({ sites }) => Core.siteFor(sites, sender.tab?.url || sender.url)),
   job: (m) => change((s) => { Core.recordJob(s, m.job, m.seconds, Date.now()); }, ['jobs']),
+  jd: (m) => change((s) => Core.saveJd(s, m.key, m.text, Date.now()), ['jobs', 'jds']),
   naukriApplied: (m) => change((s) => { const j = s.jobs?.['naukri:' + m.id]; if (j) Core.applyStatus(j, 'applied', Date.now()); }),
 };
 /** Things that must follow a change, whether it was made here or in the Mac app. */
 async function after(m) {
   if (m.type === 'settings') checkFeed();
-  if (m.type === 'restore') await registerSites();
+  if (m.type === 'restore') { await registerSites(); await makeMenus(); }
   if (m.type === 'removeSite') {
     await api.scripting.unregisterContentScripts({ ids: [scriptId(m.host)] }).catch(() => {});
     await api.permissions.remove({ origins: origins(m.host) }).catch(() => {});
+    await makeMenus();
   }
 }
 const fromExtension = {
@@ -134,7 +148,7 @@ const fromExtension = {
   finishSite: () => finishSite(),
   openApp: () => native({ type: 'open', page: '' }).then((r) => !!r),
 };
-for (const type of Actions.names) fromExtension[type] = (m) => change((s) => Actions.act(s, m, Date.now())).then(async (r) => { await after(m); return r; });
+for (const type of Actions.names) if (!Object.hasOwn(fromPages, type)) fromExtension[type] = (m) => change((s) => Actions.act(s, m, Date.now())).then(async (r) => { await after(m); return r; });
 
 // ---- The Mac app. It shows this data and sends back what you change there. ----
 const native = (m) => (api.runtime.sendNativeMessage ? Promise.resolve().then(() => api.runtime.sendNativeMessage('com.raj.JobTrail', m)).catch(() => null) : Promise.resolve(null));

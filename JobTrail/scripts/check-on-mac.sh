@@ -52,7 +52,7 @@ cp test/export.zip "$HOME/Downloads/Complete_LinkedInDataExport_12-24-2026.zip";
 until_true "a .zip is imported by itself" '[ "$(grep -o "\"import\"" "$DATA/ops.json" | wc -l)" -ge 2 ]'
 
 echo "== The extension in Apple's WebKit"
-if swiftc Shared/Store.swift test/webkit/main.swift -o build/webkit-test; then
+if swiftc -target "$(uname -m)-apple-macos15.4" Shared/Store.swift test/webkit/main.swift -o build/webkit-test; then
     build/webkit-test "/Applications/Job Trail.app/Contents/PlugIns/JobTrailExtension.appex/Contents/Resources" && ok "WebKit loads the extension and it syncs with the app" || bad "WebKit loads the extension and it syncs with the app"
 else bad "the WebKit test compiles"; fi
 sleep 4; shot 4-synced

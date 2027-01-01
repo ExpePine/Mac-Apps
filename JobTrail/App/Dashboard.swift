@@ -11,6 +11,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     weak var watcher: Watcher?
     private let view: WKWebView
     private let window: NSWindow
+    private lazy var searchService = Search.current?.rawValue // read once, because Keychain can ask you each time
 
     override init() {
         view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
@@ -51,7 +52,9 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMes
             case "load": return (["state": Store.state(), "ops": Store.opsText()] as [String: Any], nil)
             case "status":
                 let on = await extensionIsOn()
-                return (["safari": on, "login": SMAppService.mainApp.status == .enabled, "clip": Option.clip.isOn, "downloads": Option.downloads.isOn], nil)
+                return (["safari": on, "login": SMAppService.mainApp.status == .enabled, "clip": Option.clip.isOn, "downloads": Option.downloads.isOn,
+                         "autofind": Option.autofind.isOn, "search": (searchService as Any?) ?? NSNull()] as [String: Any], nil)
+            case "search": return (try await Search.run(body["queries"] as? [String] ?? []), nil)
             case "save": return (try await save(body["content"] as? String ?? "", as: body["name"] as? String ?? "job-trail"), nil)
             default: return (try answer(body), nil)
             }
@@ -65,6 +68,13 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         case "option":
             guard let option = Option(rawValue: body["name"] as? String ?? "") else { throw CocoaError(.coderInvalidValue) }
             try watcher?.set(option, on: on)
+        case "key":
+            guard let service = Search.Service(rawValue: body["name"] as? String ?? "") else { throw CocoaError(.coderInvalidValue) }
+            try Keychain.write(service.rawValue, body["key"] as? String ?? "")
+            searchService = Search.current?.rawValue
+        case "copy":
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(body["text"] as? String ?? "", forType: .string)
         case "login": if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         case "open": Self.openOutside(URL(string: body["url"] as? String ?? ""))
         case "safari":

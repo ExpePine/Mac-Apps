@@ -5,12 +5,13 @@ const home = async (at) => { if (at || !(await tell({ type: 'openApp' }).catch((
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const fail = (e) => { $('#err')?.remove(); app.prepend(h('p', { id: 'err', role: 'alert' }, e.message || String(e))); };
 
-function jobView(j) {
+function jobView(j, jd) {
   const set = (status) => tell({ type: 'status', key: j.key, status }).then(draw, fail);
   return h('section', {},
     h('div', {}, h('h2', {}, j.title || 'This job'), h('p', { className: 'dim' }, j.company || 'Company not found on the page')),
     h('p', {}, `${Core.duration(j.seconds)} over ${j.visits} ${j.visits === 1 ? 'visit' : 'visits'}`),
     h('div', { className: 'seg' }, Object.entries({ seen: 'Not applied', company_site: 'Company site', applied: 'Applied' }).map(([k, label]) => h('button', { 'aria-pressed': String(j.status === k), onclick: () => set(k) }, label))),
+    jd && h('p', { className: 'dim small' }, 'Job description saved. To keep a part of it, select the text, right-click and choose Save to JD chips.'),
     j.linkedin ? h('p', { className: 'ok' }, "✓ You visited this company's LinkedIn page")
       : j.company && h('button', { onclick: () => { Host.open(companySearch(j.company)); window.close(); } }, 'Find company on LinkedIn'));
 }
@@ -68,7 +69,7 @@ function feedView(f) {
 }
 async function draw() {
   const [tab] = await Host.api.tabs.query({ active: true, currentWindow: true });
-  const s = await Host.api.storage.local.get(['jobs', 'posts', 'feed', 'settings', 'sites', 'people', 'invites', 'linked']);
+  const s = await Host.api.storage.local.get(['jobs', 'posts', 'feed', 'settings', 'sites', 'people', 'invites', 'linked', 'jds']);
   const u = tab?.url || '';
   const linkedin = /^https?:\/\/([^/]+\.)?linkedin\.com\//.test(u);
   const site = Core.siteFor(s.sites, u);
@@ -77,7 +78,7 @@ async function draw() {
   else if (linkedin) main = postView(tab, s.posts || [], s.linked);
   else if (/^https?:\/\/([^/]+\.)?naukri\.com\//.test(u) || site) {
     const j = s.jobs?.[Core.jobKey(u, site || { host: 'naukri.com' })];
-    main = j ? jobView(j) : h('section', {}, h('p', {}, 'Open a job to start tracking it.'), site && h('p', { className: 'dim small' }, 'If this is a job, fix this site’s address pattern in Settings.'));
+    main = j ? jobView(j, s.jds?.[j.key]) : h('section', {}, h('p', {}, 'Open a job to start tracking it.'), site && h('p', { className: 'dim small' }, 'If this is a job, fix this site’s address pattern in Settings.'));
   } else if (/^https?:/.test(u)) main = addSiteView(tab);
   app.replaceChildren(...[main, feedView(Core.feedStatus(s, Date.now())),
     h('div', { className: 'foot' }, h('button', { onclick: () => home('') }, 'Open Job Trail'), h('button', { className: 'link', onclick: () => home('#settings') }, 'Settings'))].flat().filter(Boolean));

@@ -1,9 +1,9 @@
 import AppKit
 
-/// Things you can switch on in Settings. Both are off until you do.
+/// Things you can switch in Settings. Watching copied links and Downloads is off until you turn it on. Finding people needs a key first.
 enum Option: String {
-    case clip, downloads
-    var isOn: Bool { UserDefaults.standard.bool(forKey: rawValue) }
+    case clip, downloads, autofind
+    var isOn: Bool { UserDefaults.standard.object(forKey: rawValue) as? Bool ?? (self == .autofind) }
 }
 
 /// Notices new data from Safari and, if you switched them on, copied LinkedIn post links and LinkedIn's data file in Downloads.

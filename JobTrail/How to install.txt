@@ -1,4 +1,4 @@
-JOB TRAIL 2.0
+JOB TRAIL 2.1
 
 One Mac app with its Safari extension inside. Needs macOS 13 or later and Safari 16.4 or later. Intel and Apple silicon.
 
@@ -31,6 +31,8 @@ Safari running avoids this. The Job Trail window tells you when it's off. Your d
 WHAT HAPPENS BY ITSELF
 
 - Naukri jobs, with reading time (it pauses when you're away) and whether you applied.
+- The full description of each job you open, once its page has been open for a few seconds.
+- With a search key (below): senior managers and HR at the companies you apply to, under People > To connect.
 - Whether you reached the same company's LinkedIn page within 24 hours of reading its job.
 - Time on the LinkedIn feed, and a stop at 15 minutes a day. Change it in Settings.
 - Importing LinkedIn's data file once you download it: everyone you invited, your messages and who accepted.
@@ -38,6 +40,9 @@ WHAT HAPPENS BY ITSELF
 
 WHAT TAKES A CLICK
 
+- Keeping a part of a job description: select it in Job Trail and press Save chip, or select it on the job page,
+  right-click and choose Save to JD chips. They collect under JD chips.
+- Finding people for a job you haven't applied to: open the job in Job Trail and press Find people.
 - Saving a LinkedIn post: on the post, choose ... > Copy link to post. It's saved without pasting.
 - Asking LinkedIn for a new data file when you want up-to-date invitations. Job Trail has the link. LinkedIn can take
   a day or more to send it.
@@ -47,6 +52,17 @@ WHAT TAKES A CLICK
 - Another job site: open one of its jobs, click Job Trail in the toolbar, then Track jobs.
 
 
+FINDING PEOPLE: ADD A SEARCH KEY (once)
+
+1. Make a free account at serper.dev or serpapi.com and copy your API key. If you already use a Serper key in
+   ResumeForge, the same one works.
+2. In Job Trail > Settings > Finding people, choose the service, paste the key and press Save key.
+
+Each job uses two searches. It searches by itself only for jobs you apply to, at most 10 jobs a day, and uses one
+company's results again for 30 days. Without a key, each job has links that open the same searches in Safari.
+Names and titles come from Google's results and can be out of date, so check before you write to someone.
+
+
 YOUR LINKEDIN ACCOUNT AND PRIVACY
 
 Job Trail runs nothing inside LinkedIn's pages and never clicks, sends or reads anything there. Safari gives it the
@@ -54,4 +70,5 @@ LinkedIn tab's address and title. The app reads copied text only when you copy a
 LinkedIn posts. LinkedIn's rules ban plugins that copy its pages, automate it or change how it looks, and Job Trail does
 none of these. Nobody outside LinkedIn can promise how it treats an account.
 
-Everything stays on this Mac, in ~/Library/Application Support/Job Trail and in Safari. Nothing is sent anywhere.
+Everything stays on this Mac, in ~/Library/Application Support/Job Trail and in Safari. The one exception:
+if you add a search key, the company's name and the roles searched for go to that search service.

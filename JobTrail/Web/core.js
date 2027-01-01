@@ -195,7 +195,7 @@
     return table([['Name', 'Profile', 'Sent at', 'Message', 'Status', 'Acceptance seen at', 'Confirmed by LinkedIn'], ...list.map((i) => [i.name, i.url, day(i.sentAt), i.note, INVITE_STATUSES[i.status], day(i.acceptedAt), i.confirmed ? 'Yes' : 'No'])]);
   }
   function removeJob(state, key) {
-    delete state.jobs?.[key];
+    delete state.jobs?.[key]; delete state.jds?.[key]; delete state.finds?.[key];
     for (const [slug, p] of Object.entries(state.people || {})) {
       p.jobKeys = p.jobKeys.filter((k) => k !== key);
       if (!p.jobKeys.length) delete state.people[slug];
@@ -212,6 +212,27 @@
     if (clean(p.text)) old.text = String(p.text).trim().slice(0, 5000);
     if (p.note !== undefined) old.note = String(p.note).trim().slice(0, 2000);
     return old;
+  }
+
+  /** Keeps a job's description. Returns false when there's nothing new, so nothing is written. */
+  function saveJd(state, key, text, now) {
+    text = tidy(text).slice(0, 40000);
+    const old = state.jds?.[key];
+    if (text.length < 80 || !Object.hasOwn(state.jobs || {}, key) || (old && (old.text === text || text.length < old.text.length * 0.8))) return false;
+    (state.jds ||= {})[key] = { text, at: now };
+    return true;
+  }
+  /** Keeps line breaks, unlike `clean`. */
+  const tidy = (s) => String(s || '').replace(/\r/g, '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  /** A part of a job description you want to keep. It stays if the job is removed. */
+  function saveChip(state, c, now) {
+    const text = tidy(c.text).slice(0, 4000), job = Object.hasOwn(state.jobs || {}, c.job) ? state.jobs[c.job] : null;
+    if (!text) return null;
+    const chips = (state.chips ||= []), old = chips.find((x) => x.text === text);
+    if (old) return old;
+    const chip = { id: `${now}-${chips.length}`, text, job: job ? job.key : null, title: job?.title || '', company: job?.company || '', url: job?.url || null, savedAt: now };
+    chips.unshift(chip);
+    return chip;
   }
 
   // ---- Feed timer ----
@@ -239,6 +260,6 @@
     return table([head, ...jobs.map((j) => [j.title, j.company, j.location, j.site, Math.round(j.seconds), j.visits, STATUSES[j.status], day(j.appliedAt), day(j.linkedin?.at), day(j.firstSeen), day(j.lastSeen), j.url])]);
   }
 
-  root.Core = { DAY, DEFAULTS, STATUSES, clean, dayKey, duration, companyWords, sameWords, INTERNAL_ID, normName, personKey, profileUrl, slugFrom, table, isLinkedIn, isFeed, postUrl, postTitle, companySlug, profileSlug, linkedInTitle, linkPerson, removeJob, sameName, INVITE_STATUSES, findInvite, recordInvite, setInvite, invitesCsv, sameCompany, siteFor, patternFrom, matchesPattern, naukriId, jobKey, recordJob, applyStatus, recordCompanyVisit, savePost, feedDay, settleFeed, feedStatus, csv };
+  root.Core = { DAY, DEFAULTS, STATUSES, clean, dayKey, duration, companyWords, sameWords, INTERNAL_ID, normName, personKey, profileUrl, slugFrom, table, isLinkedIn, isFeed, postUrl, postTitle, companySlug, profileSlug, linkedInTitle, linkPerson, removeJob, sameName, INVITE_STATUSES, findInvite, recordInvite, setInvite, invitesCsv, sameCompany, siteFor, patternFrom, matchesPattern, naukriId, jobKey, recordJob, applyStatus, recordCompanyVisit, savePost, saveJd, saveChip, tidy, feedDay, settleFeed, feedStatus, csv };
   if (typeof module !== 'undefined') module.exports = root.Core;
 })(globalThis);

@@ -5,7 +5,7 @@ const R = new URL('..', import.meta.url).pathname, X = '/tmp/jt-ext2', U = '/tmp
 for (const d of [X, U]) fs.rmSync(d, { recursive: true, force: true }); fs.cpSync(R + 'Web', X, { recursive: true });
 const m = JSON.parse(fs.readFileSync(X + '/manifest.json')); m.background = { service_worker: 'sw.js' }; m.host_permissions.push('*://native.test/*'); fs.writeFileSync(X + '/manifest.json', JSON.stringify(m));
 fs.writeFileSync(X + '/sw.js', "chrome.runtime.sendNativeMessage = async (id, m) => (await fetch('https://native.test/', { method: 'POST', body: JSON.stringify(m) })).json(); importScripts('core.js','people.js','actions.js','background.js')");
-const disk = { state: {}, ops: [] }, mac = { safari: true, login: false, clip: false, downloads: false }, log = [];
+const disk = { state: {}, ops: [] }, mac = { safari: true, login: false, clip: false, downloads: false, search: null, autofind: true }, log = [];
 const prune = () => { disk.ops = disk.ops.filter((o) => o.id > Number(disk.state.lastOp || 0)); };
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=test', '-keyout', U + '-k.pem', '-out', U + '-c.pem'], { stdio: 'ignore' });
 const tls = { key: fs.readFileSync(U + '-k.pem'), cert: fs.readFileSync(U + '-c.pem') };
@@ -19,6 +19,8 @@ const host = (msg) => {
   if (msg.type === 'load') return { state: disk.state, ops: JSON.stringify(disk.ops) };
   if (msg.type === 'op') { disk.ops.push(JSON.parse(msg.op)); prune(); return true; }
   if (msg.type === 'status') return mac;
+  if (msg.type === 'key') { mac.search = msg.key ? msg.name : null; return true; }
+  if (msg.type === 'search') { log.push(msg); return [{ title: 'Nina V - Head of Product - Acme | LinkedIn', url: 'https://in.linkedin.com/in/nina-v', snippet: '' }, { title: 'Lena Q - Recruiter - Acme', url: 'https://www.linkedin.com/in/lena-q', snippet: '' }, { title: 'Nobody - CEO - Elsewhere', url: 'https://www.linkedin.com/in/nobody', snippet: '' }]; }
   if (msg.type === 'option') { mac[msg.name] = msg.on; return true; }
   log.push(msg); return true;
 };
@@ -41,6 +43,9 @@ try {
   const zip = fs.readFileSync(R + 'test/export.zip').toString('base64'); await a.evaluate(([b]) => jobTrailFile([{ name: 'Basic_LinkedInDataExport.zip', data: b }]), [zip]); await a.waitForSelector('text=Ravi P'); ok(true, 'LinkedIn’s .zip imported by itself');
   await sw.evaluate(() => sync(true)); await until(async () => { const s = await get(); return s.posts?.length === 1 && Object.keys(s.invites).length === 1; }, 'both reach Safari'); ok(JSON.stringify(Object.keys((await get()).invites)) === JSON.stringify(Object.keys(JSON.parse(disk.state.invites))), 'same data on both sides');
   await a.evaluate(() => { location.hash = 'settings'; }); await a.waitForSelector('text=This Mac'); await a.screenshot({ path: '/tmp/s-app-settings.png' }); await a.click('[aria-label="Save copied posts"]'); await until(() => mac.clip, 'option switched on');
+  ok(!log.some((x) => x.type === 'search'), 'no searches without a key'); await a.screenshot({ path: '/tmp/s-app-settings.png' }); await a.fill('[aria-label="Search key"]', 'k'); await a.click('text=Save key'); await until(() => log.filter((x) => x.type === 'search').length === 1, 'with a key, it searches for the job applied to, by itself');
+  await a.evaluate(() => { location.hash = 'people'; }); await a.waitForSelector('text=Nina V'); ok(await a.locator('.found').count() === 2, 'the list shows senior managers and HR at that company'); await a.screenshot({ path: '/tmp/s-app-connect.png' });
+  await a.evaluate(() => { location.hash = 'jobs'; }); await a.click('.item .t button >> text=Kept from before'); await a.click('text=Find people'); await a.waitForSelector('#drawer .found'); ok(log.filter((x) => x.type === 'search').length === 1, 'same company: the earlier search is used again');
   mac.clip = false; mac.safari = false; await a.evaluate(() => { location.hash = 'home'; }); await a.reload(); await a.waitForSelector('text=isn’t running in Safari'); await a.screenshot({ path: '/tmp/s-app-off.png' });
   disk.state = {}; disk.ops = []; await a.reload(); await a.waitForSelector('text=Allow Job Trail'); await a.screenshot({ path: '/tmp/s-app-first.png' }); mac.safari = true; await a.reload(); await a.click('.steps >> text=Turn on'); await until(() => mac.clip && mac.downloads, 'one click turns on automatic saving'); await a.waitForTimeout(300); await a.screenshot({ path: '/tmp/s-app-first2.png' });
   await a.evaluate(() => { location.hash = 'settings'; }); await a.click('text=Save backup'); await until(() => log.some((x) => x.type === 'save' && JSON.parse(x.content).app === 'job-trail'), 'backup goes through the save panel');
