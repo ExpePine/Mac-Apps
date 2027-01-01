@@ -2,13 +2,15 @@ import AppKit
 import Foundation
 
 enum GroqClient {
-    static func read(image: URL, capture: Capture, model: String, key: String) async throws -> Reading {
+    static func read(image: URL, capture: Capture, model: String, key: String,
+                     myName: String, options: [Facet: [String]]) async throws -> Reading {
         var request = URLRequest(url: GroqReader.endpoint, timeoutInterval: 90)
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try GroqReader.body(jpeg: smallJPEG(image), model: model, pageTitle: capture.pageTitle,
-                                               kind: capture.kindChosen ? capture.kind : nil)
+                                               url: capture.url, kind: capture.kindChosen ? capture.kind : nil,
+                                               myName: myName, options: options)
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = response as? HTTPURLResponse
         return try GroqReader.reading(status: http?.statusCode ?? 0,

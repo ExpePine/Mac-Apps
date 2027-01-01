@@ -41,4 +41,10 @@ if c["kind"] != "post" or names != ["Ana Example", "Sample Ltd"]:
     sys.exit(f"error: unexpected result {c['kind']} {names} {c.get('problem')}")
 PY
 [ -z "$(ls "$ROOT/Inbox")" ] || { echo "error: inbox was not emptied"; exit 1; }
+# Reopen on the People screen.
+pkill -x LinkLog; sleep 2
+open -n "${1:-$PWD/dist/LinkLog.app}" --args -section people
+sleep 6
+pgrep -x LinkLog >/dev/null || { echo "error: the People screen did not stay open"; exit 1; }
+screencapture -x dist/people.png || true
 echo "Smoke test passed"

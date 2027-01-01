@@ -44,7 +44,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: LinkLog-screenshot
-          path: LinkLog/dist/app.png
+          path: LinkLog/dist/*.png
           if-no-files-found: ignore
 
       - name: Upload DMG (Actions artifact)

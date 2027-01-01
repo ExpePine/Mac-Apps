@@ -108,7 +108,7 @@ expect((parts[1]["image_url"] as? [String: String])?["url"], "data:image/jpeg;ba
 func answer(_ content: String, finish: String = "stop") -> Data {
     try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": content], "finish_reason": finish]]])
 }
-let good = #"{"type":"profile","summary":"S","topics":["a"],"text":"all","entries":[{"name":"Ana","headline":"H","detail":"","when":"","degree":"1st","reactions":null,"comments":2,"reposts":null}]}"#
+let good = #"{"type":"profile","summary":"S","topics":["a"],"text":"all","entries":[{"name":"Ana","headline":"H","detail":"","when":"","degree":"1st","reactions":null,"comments":2,"reposts":null,"is_person":true,"relation":"connected","industry":"Technology","title":"Product","reason":"","my_messages":["Hello Ana"]}]}"#
 func groq(_ status: Int, _ data: Data, retry: String? = nil) -> GroqError? {
     do { _ = try GroqReader.reading(status: status, retryAfter: retry, data: data); return nil } catch { return error as? GroqError }
 }
@@ -130,6 +130,60 @@ expect(groq(503, Data()), .busy(60))
 expect(groq(400, Data(#"{"error":{"message":"no such model"}}"#.utf8)), .refused("no such model"))
 expect(groq(200, answer("not json")), .badReply)
 expect(groq(200, answer("{", finish: "length")), .tooLong)
+
+expect(updated.entries[0].relation, .connected)
+expect(updated.entries[0].groups?["industry"], "Technology")
+expect(updated.entries[0].myMessages, ["Hello Ana"])
+
+// Sent invitations page, read on this Mac
+let sentPage = PageParser.entries(kind: .connections, pageTitle: "Sent | LinkedIn", lines: [
+    L("Ana Example", 0.25, 0.25), L("Head of Testing", 0.25, 0.27), L("Sent 3 days ago", 0.25, 0.30), L("Withdraw", 0.6, 0.27)])
+expect(sentPage.map(\.name), ["Ana Example"])
+expect(sentPage.map(\.relation), [.requested])
+
+// People across captures
+func shot(_ day: Double, _ kind: CaptureKind, _ url: String = "", _ entries: [Entry]) -> Capture {
+    Capture(id: UUID(), capturedAt: Date(timeIntervalSince1970: day * 86400), url: "https://www.linkedin.com" + url,
+            pageTitle: "", kind: kind, note: "", imageFile: "", entries: entries, lines: [])
+}
+func who(_ name: String, _ relation: Relation? = nil, wrote: [String] = [], industry: String = "") -> Entry {
+    var e = Entry(name: name, headline: "H")
+    e.relation = relation; e.myMessages = wrote; e.groups = ["industry": industry]
+    return e
+}
+let history = [
+    shot(3, .connections, "", [who("ana  exámple", .connected)]),
+    shot(1, .connections, "", [who("Ana Example", .requested, wrote: ["Hi Ana, great talk!"], industry: "Technology"), who("Bo Sample", .requested)]),
+    shot(2, .message, "", [who("Ana Example", wrote: ["Hi Ana,  great talk!", "Thanks"]), who("Me Myself", wrote: ["x"])]),
+    shot(4, .post, "", [who("Post Author", .connected)]),
+    shot(5, .profile, "/in/cy-one/", [who("Cy Same", .requested)]),
+    shot(6, .profile, "/in/cy-two/", [who("Cy Same", .connected)])
+]
+let list = People.build(from: history, myName: "me myself")
+expect(list.map(\.name), ["Ana Example", "Bo Sample", "Cy Same", "Cy Same"])
+expect(list.map(\.relation), [.connected, .requested, .requested, .connected])
+expect(list[0].messages.map(\.text), ["Hi Ana, great talk!", "Thanks"])
+expect(list[0].industry, "Technology")
+expect(Set(list.map(\.id)).count, 4)
+
+var edit = PersonEdit()
+edit.groups = ["industry": "Finance", "label": "Friends"]
+edit.relation = .requested
+edit.relationSetAt = Date(timeIntervalSince1970: 2 * 86400)
+edit.messages = ["By hand"]
+let corrected = People.build(from: history, edits: ["ana example": edit])[0]
+expect([corrected.industry, corrected.label], ["Finance", "Friends"])
+expect(corrected.relation, .connected) // the later capture wins
+expect(corrected.messages.count, 3)
+
+// Corrections are saved, and entries from before this feature still open
+let peopleFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+var withEdits = try Library(folder: peopleFolder)
+try withEdits.edit("ana example") { $0.groups["label"] = "Friends" }
+expect(try Library(folder: peopleFolder).edits["ana example"]?.groups["label"], "Friends")
+try? FileManager.default.removeItem(at: peopleFolder)
+let old = #"{"id":"11111111-2222-3333-4444-555555555555","name":"Ana","headline":"","detail":"","when":"","degree":""}"#
+expect(try JSONDecoder().decode(Entry.self, from: Data(old.utf8)).name, "Ana")
 
 print(failures == 0 ? "All checks passed" : "\(failures) checks failed")
 exit(failures == 0 ? 0 : 1)

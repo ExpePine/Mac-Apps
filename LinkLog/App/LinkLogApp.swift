@@ -6,7 +6,7 @@ struct LinkLogApp: App {
 
     var body: some Scene {
         Window("LinkLog", id: "main") {
-            ContentView()
+            RootView()
                 .environmentObject(store)
                 .frame(minWidth: 860, minHeight: 520)
         }

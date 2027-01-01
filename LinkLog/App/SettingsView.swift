@@ -17,6 +17,12 @@ struct SettingsView: View {
                 Button("Remove key") { store.saveKey("") }.disabled(!store.hasKey)
                 Link("Get a key", destination: URL(string: "https://console.groq.com/keys")!)
             }
+            TextField("Your name on LinkedIn", text: $store.myName, prompt: Text("So LinkLog knows which messages are yours"))
+            ForEach(Facet.allCases) { facet in
+                TextField("\(facet.name) choices", text: Binding(
+                    get: { store.optionText[facet] ?? "" }, set: { store.optionText[facet] = $0 }), axis: .vertical)
+                    .lineLimit(2...4)
+            }
             TextField("Model", text: $store.model)
             Text("Screenshots can include other people's details and private messages. Turn this off to read text on this Mac only.")
                 .font(.caption)
@@ -24,6 +30,6 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
-        .frame(width: 460)
+        .frame(width: 560)
     }
 }

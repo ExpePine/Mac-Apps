@@ -19,6 +19,26 @@ final class Store: ObservableObject {
         didSet { UserDefaults.standard.set(model, forKey: "groqModel") }
     }
 
+    /// Tells Groq which messages are the user's own.
+    @Published var myName = UserDefaults.standard.string(forKey: "myName") ?? "" {
+        didSet {
+            UserDefaults.standard.set(myName, forKey: "myName")
+            refreshPeople()
+        }
+    }
+    /// The choices for each way of grouping, as comma-separated text the user can edit.
+    @Published var optionText = Dictionary(uniqueKeysWithValues: Facet.allCases.map {
+        ($0, UserDefaults.standard.string(forKey: "options-\($0.rawValue)") ?? $0.defaults.joined(separator: ", "))
+    }) {
+        didSet { for (facet, text) in optionText { UserDefaults.standard.set(text, forKey: "options-\(facet.rawValue)") } }
+    }
+    func options(_ facet: Facet) -> [String] {
+        var seen = Set<String>()
+        return (optionText[facet] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+    @Published private(set) var people: [Person] = []
+
     private var pausedUntil = Date.distantPast
     private var isReading = false
     private var library: Library?
@@ -30,6 +50,7 @@ final class Store: ObservableObject {
             let opened = try Library(folder: Inbox.sharedRoot())
             library = opened
             captures = opened.captures
+            refreshPeople()
             inbox = try Inbox.shared()
         } catch {
             problem = error.localizedDescription
@@ -84,7 +105,8 @@ final class Store: ObservableObject {
         var result = next
         do {
             guard let image = imageURL(next) else { return }
-            result.apply(try await GroqClient.read(image: image, capture: next, model: model, key: key))
+            result.apply(try await GroqClient.read(image: image, capture: next, model: model, key: key,
+                                                    myName: myName, options: Dictionary(uniqueKeysWithValues: Facet.allCases.map { ($0, options($0)) })))
         } catch GroqError.busy(let wait) {
             pause(wait, "Groq's limit is reached. Trying again")
             return
@@ -126,6 +148,12 @@ final class Store: ObservableObject {
         change { try $0.update(capture) }
     }
 
+    func edit(_ person: Person, _ edit: @escaping (inout PersonEdit) -> Void) { change { try $0.edit(person.id, edit) } }
+
+    private func refreshPeople() {
+        people = People.build(from: captures, edits: library?.edits ?? [:], myName: myName)
+    }
+
     func delete(_ id: UUID) { change { try $0.delete(id) } }
 
     /// Reads the saved screenshot again, replacing the details.
@@ -157,6 +185,7 @@ final class Store: ObservableObject {
             try edit(&copy)
             library = copy
             captures = copy.captures
+            refreshPeople()
             return true
         } catch {
             problem = "LinkLog couldn't save: \(error.localizedDescription)"

@@ -48,6 +48,13 @@ public struct Entry: Codable, Equatable, Identifiable, Sendable {
     public var reactions: Int?
     public var comments: Int?
     public var reposts: Int?
+    // Optional, so libraries saved before these existed still open.
+    public var isPerson: Bool?
+    public var relation: Relation?
+    /// Keyed by Facet.
+    public var groups: [String: String]?
+    /// What the user wrote to this person.
+    public var myMessages: [String]?
 
     public init(id: UUID = UUID(), name: String = "", headline: String = "", detail: String = "",
                 when: String = "", degree: String = "", reactions: Int? = nil,

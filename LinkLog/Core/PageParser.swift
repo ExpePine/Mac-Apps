@@ -134,6 +134,7 @@ public enum PageParser {
         let nameLine = lines[at]
         let column = lines[at...].filter { abs($0.x - nameLine.x) < 0.25 && $0.y - nameLine.y < 0.35 }
 
+        if column.contains(where: { matches($0.text, #"^\W*pending$"#) }) { entry.relation = .requested }
         entry.degree = column.prefix(4).compactMap { capture($0.text, degreePattern) }.first ?? ""
         for line in column.dropFirst() {
             let text = line.text
@@ -143,7 +144,7 @@ public enum PageParser {
                                                          options: [.regularExpression, .caseInsensitive])
                 break
             }
-            if matches(text, #"^(he/him|she/her|they/them)|followers|connections|^(message|connect|follow|more)$"#) { continue }
+            if matches(text, #"^(he/him|she/her|they/them)|followers|connections|^(message|connect|follow|more|pending)$"#) { continue }
             if entry.headline.isEmpty, abs(line.x - nameLine.x) < 0.03 { entry.headline = text }
         }
         return [entry]
@@ -152,19 +153,22 @@ public enum PageParser {
     // MARK: Connections list
 
     static func connections(_ lines: [TextLine]) -> [Entry] {
-        let pattern = #"^connected (?:on )?(.+)$"#
+        let connected = #"^connected (?:on )?(.+)$"#
+        let sent = #"^sent (today|yesterday|.+ ago)$"# // the sent invitations page
         var found: [Entry] = []
         var previousY = -1.0
         for (i, line) in lines.enumerated() {
-            guard let when = capture(line.text, pattern) else { continue }
+            let accepted = capture(line.text, connected)
+            guard let when = accepted ?? capture(line.text, sent) else { continue }
             let card = lines[..<i].filter {
                 $0.y > previousY && line.y - $0.y < 0.12 && abs($0.x - line.x) < 0.04
             }
             previousY = line.y
             guard let first = card.first else { continue }
-            found.append(Entry(name: nameOnly(first.text),
-                               headline: card.dropFirst().map(\.text).joined(separator: " "),
-                               when: when, degree: "1st"))
+            var entry = Entry(name: nameOnly(first.text), headline: card.dropFirst().map(\.text).joined(separator: " "),
+                              when: when, degree: accepted == nil ? "" : "1st")
+            entry.relation = accepted == nil ? .requested : .connected
+            found.append(entry)
         }
         return found
     }

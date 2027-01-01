@@ -41,6 +41,23 @@ The model is `qwen/qwen3.8-27b`, the image model Groq's docs listed on 1 January
 
 The on-device sorting expects LinkedIn in English. It was written from general knowledge of the layout and has not been tried on real pages, so expect to tune it in `Core/PageParser.swift`. The screenshot and all recognised text are always kept.
 
+## People
+
+Choose **People** at the top of the window for one list of everyone in your captures of connections, invitations, profiles and messages. Each row has an industry, a title, why you connected, your own label, a status and what you wrote to them. The list is grouped by industry, then title, and **Group by** offers every other way. You can filter, search, correct any of it, add a message by hand, and export to CSV.
+
+Nothing is checked in the background. A status changes only when you capture a page that shows it:
+
+| To record | Capture |
+| --- | --- |
+| A request you sent | My Network > Manage invitations > **Sent**, or the "Add a note" box before you press Send |
+| That they accepted | My Network > **Connections**, sorted by recently added, or the person's profile |
+| What you wrote | The "Add a note" box, or your conversation in Messaging |
+
+- **Not accepted yet** means the request was still waiting on the date shown. LinkLog can't tell if someone ignored it.
+- Your own messages, and every group except your label, are picked out by Groq from what the screenshot shows, so check them. Enter your LinkedIn name in Settings so it knows which messages are yours.
+- People are matched by name. Two people with the same name are kept apart only when you captured each one's profile page.
+- You can change the choices for each group in Settings. They apply to new captures, or to old ones after **Read again**.
+
 ## Privacy
 
 - Nothing is captured until you press Capture.

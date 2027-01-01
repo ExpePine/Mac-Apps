@@ -5,6 +5,10 @@ public struct Reading: Codable, Equatable, Sendable {
     public struct Person: Codable, Equatable, Sendable {
         public var name, headline, detail, when, degree: String
         public var reactions, comments, reposts: Int?
+        public var is_person: Bool
+        public var relation: Relation
+        public var industry, title, reason: String
+        public var my_messages: [String]
     }
     public var type: CaptureKind
     public var summary: String
@@ -47,19 +51,40 @@ public enum GroqReader {
     entries: one for each post, person, message, notification, company or job in view, top to bottom. \
     name is the author or person, headline is the line under the name, detail is the post or message text \
     (or the location for a profile), when is the age or date shown, degree is 1st, 2nd or 3rd.
+    is_person: true if name is a person, false for a company, group or page.
+    relation: where the user's connection with that person stands, only if the image shows it. \
+    connected: "Connected on", 1st degree, or "accepted your invitation". \
+    requested: the user's own invitation is waiting, such as "Pending", "Withdraw", the sent invitations page, \
+    or the user writing a note to go with an invitation. invited_you: they invited the user (Accept or Ignore buttons). \
+    unknown: anything else.
+    industry and title: the options that best fit the person's headline, or "" if it isn't a person or the headline doesn't say.
+    reason: why the user is connected with them, judged from messages or a clear headline such as a recruiter's. \
+    "" if it isn't clear.
+    my_messages: only what the user wrote to that person: an invitation note, or the user's own messages in a \
+    conversation, one item for each message. Never include what the other person wrote. Leave it empty if you can't \
+    tell who wrote something.
     text: all readable text of the main content, in reading order.
     """
 
-    public static func body(jpeg: Data, model: String, pageTitle: String, kind: CaptureKind?) throws -> Data {
+    public static func body(jpeg: Data, model: String, pageTitle: String, url: String = "", kind: CaptureKind?,
+                            myName: String = "", options: [Facet: [String]] = [:]) throws -> Data {
         let string = ["type": "string"]
         let count: [String: Any] = ["type": ["integer", "null"]]
+        func choice(_ facet: Facet) -> [String: Any] {
+            ["type": "string", "enum": (options[facet] ?? facet.defaults) + [""]]
+        }
         let person = object(["name": string, "headline": string, "detail": string, "when": string, "degree": string,
-                             "reactions": count, "comments": count, "reposts": count])
+                             "reactions": count, "comments": count, "reposts": count, "is_person": ["type": "boolean"],
+                             "relation": ["type": "string", "enum": Relation.allCases.map(\.rawValue)],
+                             "industry": choice(.industry), "title": choice(.title), "reason": choice(.reason),
+                             "my_messages": ["type": "array", "items": string]])
         let schema = object([
             "type": ["type": "string", "enum": CaptureKind.allCases.map(\.rawValue)],
             "summary": string, "topics": ["type": "array", "items": string],
             "entries": ["type": "array", "items": person], "text": string])
         var request = "Page title: \(pageTitle)"
+        if let path = URLComponents(string: url)?.path { request += "\nPage address: \(path)" }
+        if !myName.isEmpty { request += "\nThe user's own name on LinkedIn: \(myName)" }
         if let kind { request += "\nThe user filed this as: \(kind.rawValue)" }
         return try JSONSerialization.data(withJSONObject: [
             "model": model,
@@ -116,8 +141,13 @@ extension Capture {
         topics = reading.topics
         text = reading.text
         entries = reading.entries.map {
-            Entry(name: $0.name, headline: $0.headline, detail: $0.detail, when: $0.when, degree: $0.degree,
-                  reactions: $0.reactions, comments: $0.comments, reposts: $0.reposts)
+            var entry = Entry(name: $0.name, headline: $0.headline, detail: $0.detail, when: $0.when, degree: $0.degree,
+                              reactions: $0.reactions, comments: $0.comments, reposts: $0.reposts)
+            entry.isPerson = $0.is_person
+            entry.relation = $0.relation == .unknown ? nil : $0.relation
+            entry.groups = ["industry": $0.industry, "title": $0.title, "reason": $0.reason]
+            entry.myMessages = $0.my_messages
+            return entry
         }
         waitingForGroq = false
         problem = nil

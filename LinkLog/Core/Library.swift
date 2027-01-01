@@ -4,8 +4,10 @@ import Foundation
 public struct Library {
     public let folder: URL
     public private(set) var captures: [Capture]
+    public private(set) var edits: [String: PersonEdit] = [:]
 
     private var index: URL { folder.appendingPathComponent("library.json") }
+    private var editsFile: URL { folder.appendingPathComponent("people.json") }
     private var images: URL { folder.appendingPathComponent("Screenshots", isDirectory: true) }
 
     /// Throws if an existing library can't be read, so it is never overwritten with an empty one.
@@ -16,6 +18,9 @@ public struct Library {
                                                 withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: index.path) {
             captures = try JSONDecoder().decode([Capture].self, from: Data(contentsOf: index))
+        }
+        if FileManager.default.fileExists(atPath: editsFile.path) {
+            edits = try JSONDecoder().decode([String: PersonEdit].self, from: Data(contentsOf: editsFile))
         }
     }
 
@@ -38,6 +43,13 @@ public struct Library {
         try? FileManager.default.removeItem(at: imageURL(gone))
     }
 
+    public mutating func edit(_ person: String, _ change: (inout PersonEdit) -> Void) throws {
+        var new = edits
+        change(&new[person, default: PersonEdit()])
+        try JSONEncoder().encode(new).write(to: editsFile, options: .atomic)
+        edits = new
+    }
+
     private mutating func save(_ new: [Capture]) throws {
         try JSONEncoder().encode(new).write(to: index, options: .atomic)
         captures = new
@@ -57,7 +69,11 @@ public struct Library {
                              c.topics.joined(separator: "; "), c.note, c.pageTitle, c.url])
             }
         }
-        return rows.map { $0.map(csvField).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
+        return csv(rows: rows)
+    }
+
+    static func csv(rows: [[String]]) -> String {
+        rows.map { $0.map(csvField).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
     }
 
     static func csvField(_ value: String) -> String {
