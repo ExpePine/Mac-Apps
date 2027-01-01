@@ -1,0 +1,60 @@
+name: LinkLog macOS 15 check (temporary)
+on:
+  push:
+    branches: [claude/linklog]
+    paths: [".github/workflows/linklog-check.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  # Installs the DMG on macOS 15, on both kinds of Mac.
+  macos-15:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: LinkLog
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LinkLog-dmg
+          path: LinkLog/dist
+          run-id: 53131193039
+          github-token: ${{ github.token }}
+      - name: Install from the DMG
+        run: |
+          sw_vers
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" dist/LinkLog.dmg
+          cp -R "$RUNNER_TEMP/dmg/LinkLog.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/dmg"
+      - name: Start the app and process a made-up capture
+        run: ./scripts/smoke-test.sh /Applications/LinkLog.app
+      - name: Temporary details
+        if: always()
+        run: |
+          set +e
+          X=/Applications/LinkLog.app
+          pluginkit -mAvvv -p com.apple.Safari.web-extension
+          echo "--- quarantined copy, as after a browser download"
+          pkill -x LinkLog; sleep 1
+          pluginkit -r $X/Contents/PlugIns/LinkLogExtension.appex; sleep 2
+          xattr -r -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;" $X
+          pluginkit -mA -p com.apple.Safari.web-extension
+          spctl --assess -vv $X
+          echo "--- quarantined but approved by the user (Open Anyway)"
+          xattr -w com.apple.quarantine "01c3;$(printf %x $(date +%s));Safari;" $X
+          open $X; sleep 8; pgrep -lx LinkLog
+          pluginkit -mA -p com.apple.Safari.web-extension
+          echo "--- pluginkit -a on the quarantined copy"
+          pluginkit -a $X/Contents/PlugIns/LinkLogExtension.appex; sleep 2; pluginkit -mA -p com.apple.Safari.web-extension
+          echo "--- quarantine removed, app reopened"
+          pkill -x LinkLog; xattr -dr com.apple.quarantine $X
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f $X
+          open $X; sleep 6; pluginkit -mA -p com.apple.Safari.web-extension
+          log show --last 2m --style compact --predicate '(process == "pkd" OR process == "amfid" OR process == "syspolicyd" OR process == "lsd") AND eventMessage CONTAINS[c] "linklog"' | cut -c1-420 | tail -60
