@@ -108,7 +108,7 @@ expect((parts[1]["image_url"] as? [String: String])?["url"], "data:image/jpeg;ba
 func answer(_ content: String, finish: String = "stop") -> Data {
     try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": content], "finish_reason": finish]]])
 }
-let good = #"{"type":"profile","summary":"S","topics":["a"],"text":"all","entries":[{"name":"Ana","headline":"H","detail":"","when":"","degree":"1st","reactions":null,"comments":2,"reposts":null,"is_person":true,"relation":"connected","industry":"Technology","title":"Product","reason":"","my_messages":["Hello Ana"]}]}"#
+let good = #"{"type":"profile","summary":"S","topics":["a"],"text":"all","entries":[{"name":"Ana","headline":"H","detail":"","when":"","degree":"1st","reactions":null,"comments":2,"reposts":null,"is_person":true,"relation":"connected","industry":"Technology","title":"Product","reason":"","my_messages":["Hello Ana"],"last_message_from":"them","insights":[{"sector":"Finance","point":"Rates rose."}]}]}"#
 func groq(_ status: Int, _ data: Data, retry: String? = nil) -> GroqError? {
     do { _ = try GroqReader.reading(status: status, retryAfter: retry, data: data); return nil } catch { return error as? GroqError }
 }
@@ -131,6 +131,8 @@ expect(groq(400, Data(#"{"error":{"message":"no such model"}}"#.utf8)), .refused
 expect(groq(200, answer("not json")), .badReply)
 expect(groq(200, answer("{", finish: "length")), .tooLong)
 
+expect(updated.entries[0].theyWroteLast, true)
+expect(updated.entries[0].insights, [SectorPoint(sector: "Finance", point: "Rates rose.")])
 expect(updated.entries[0].relation, .connected)
 expect(updated.entries[0].groups?["industry"], "Technology")
 expect(updated.entries[0].myMessages, ["Hello Ana"])
@@ -175,6 +177,40 @@ let corrected = People.build(from: history, edits: ["ana example": edit])[0]
 expect([corrected.industry, corrected.label], ["Finance", "Friends"])
 expect(corrected.relation, .connected) // the later capture wins
 expect(corrected.messages.count, 3)
+
+// Stages and next steps
+func day(_ n: Double) -> Date { Date(timeIntervalSince1970: n * 86400) }
+expect(list.map(\.stage), [.messaged, .requested, .requested, .accepted])
+expect(list[0].nextStep, NextStep(text: "No reply seen: check, then follow up", due: day(9)))
+expect(list[1].nextStep, NextStep(text: "Check whether they accepted", due: day(8)))
+expect(list[3].nextStep, NextStep(text: "Say hello and ask for a meeting", due: day(6)))
+func ana(_ change: (inout PersonEdit) -> Void) -> Person {
+    var e = PersonEdit()
+    change(&e)
+    return People.build(from: history, edits: ["ana example": e], myName: "me myself")[0]
+}
+expect(ana { $0.followUpAt = day(20) }.nextStep?.due, day(20))
+expect(ana { $0.meetingAt = day(30) }.stage, .booked)
+expect(ana { $0.meetingAt = day(30); $0.met = true }.nextStep?.text, "Write down what you learned")
+let told = ana { $0.meetingAt = day(30); $0.met = true; $0.notes = [PersonNote(text: "Hiring is slow", sector: "Finance", date: day(31))] }
+expect(told.nextStep, nil)
+var reply = who("Bo Sample")
+reply.theyWroteLast = true
+expect(People.build(from: history + [shot(9, .message, "", [reply])])[1].nextStep?.text, "Reply to them")
+
+// Sector points
+var founder = who("Di Founder")
+founder.groups = ["title": "Founder or CEO"]
+founder.when = "2d"
+founder.insights = [SectorPoint(sector: "Energy", point: "Battery prices fell 10%."), SectorPoint(sector: "", point: "Unsorted")]
+let said = Insights.build(from: [shot(40, .post, "", [founder]), shot(41, .post, "", [founder])], people: [told])
+expect(said.map(\.sector), ["Energy", Insights.noSector, "Finance"]) // repeats dropped
+expect(said.map(\.who), ["Di Founder", "Di Founder", "Ana Example"])
+expect(said[0].title, "Founder or CEO")
+expect(GroqWriter.summary(sector: "Energy", sources: GroqWriter.sources(said)).user.contains("[1] Battery prices fell 10%. (Di Founder, post (2d old"), true)
+expect(GroqWriter.draft(for: told, goal: "Meet", myName: "", insights: said).user.contains("- Hiring is slow"), true)
+let oldEdit = #"{"groups":{},"messages":["x"]}"#
+expect(try JSONDecoder().decode(PersonEdit.self, from: Data(oldEdit.utf8)).messages, ["x"])
 
 // Corrections are saved, and entries from before this feature still open
 let peopleFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

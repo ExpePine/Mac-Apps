@@ -53,6 +53,12 @@ public struct PersonEdit: Codable, Equatable, Sendable {
     public var relation: Relation?
     public var relationSetAt: Date?
     public var messages: [String] = []
+    // Optional, so corrections saved before these existed still open.
+    public var messagedAt: Date?
+    public var meetingAt: Date?
+    public var met: Bool?
+    public var followUpAt: Date?
+    public var notes: [PersonNote]?
     public init() {}
 }
 
@@ -71,6 +77,14 @@ public struct Person: Identifiable, Equatable, Sendable {
     public var checkedAt: Date?
     public var messages: [Message] = []
     public var profile: String?
+    /// True once a conversation, not just an invitation note, has been captured or added.
+    public var messaged = false
+    public var theyWroteLast = false
+    public var lastContact: Date?
+    public var meetingAt: Date?
+    public var met = false
+    public var followUpAt: Date?
+    public var notes: [PersonNote] = []
     public var captureIDs: [UUID] = []
 
     public subscript(facet: Facet) -> String { groups[facet.rawValue] ?? "" }
@@ -124,6 +138,11 @@ public enum People {
                     people[at].checkedAt = capture.capturedAt
                 }
                 for text in wrote { add(text, capture.capturedAt, to: &people[at]) }
+                if capture.kind == .message, !wrote.isEmpty || entry.theyWroteLast == true {
+                    people[at].messaged = true
+                    people[at].theyWroteLast = entry.theyWroteLast ?? false
+                    people[at].lastContact = capture.capturedAt
+                }
             }
         }
         for i in people.indices {
@@ -135,6 +154,17 @@ public enum People {
                 people[i].checkedAt = set
             }
             for text in edit.messages { add(text, nil, to: &people[i]) }
+            if let at = edit.messagedAt {
+                people[i].messaged = true
+                if at >= people[i].lastContact ?? .distantPast {
+                    people[i].lastContact = at
+                    people[i].theyWroteLast = false
+                }
+            }
+            people[i].meetingAt = edit.meetingAt
+            people[i].met = edit.met ?? false
+            people[i].followUpAt = edit.followUpAt
+            people[i].notes = edit.notes ?? []
         }
         return people
     }
@@ -167,10 +197,17 @@ public enum People {
         return parts.count >= 2 && parts[0] == "in" ? "/in/\(parts[1].lowercased())" : nil
     }
 
+    private static func day(_ date: Date?) -> String {
+        guard let date, date > .distantPast else { return "" }
+        return ISO8601DateFormatter().string(from: date)
+    }
+
     public static func csv(_ people: [Person]) -> String {
-        Library.csv(rows: [["Name", "Headline", "Industry", "Title", "Why connected", "My label", "Status", "Last checked", "What I wrote", "Profile"]] + people.map {
+        Library.csv(rows: [["Name", "Headline", "Industry", "Title", "Why connected", "My label", "Status", "Last checked", "Stage", "Next step", "Due",
+                             "Meeting", "What I wrote", "Notes", "Profile"]] + people.map {
             [$0.name, $0.headline, $0.industry, $0.title, $0.reason, $0.label, $0.relation.label,
-             $0.checkedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "", $0.wrote,
+             $0.checkedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "", $0.stage.label, $0.nextStep?.text ?? "",
+             day($0.nextStep?.due), day($0.meetingAt), $0.wrote, $0.notes.map(\.text).joined(separator: "\n\n"),
              $0.profile.map { "https://www.linkedin.com" + $0 } ?? ""]
         })
     }

@@ -37,7 +37,14 @@ final class Store: ObservableObject {
         return (optionText[facet] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
+    /// Used when Groq drafts a message.
+    @Published var goal = UserDefaults.standard.string(forKey: "goal")
+        ?? "Arrange a short meeting to learn what is happening in their sector" {
+        didSet { UserDefaults.standard.set(goal, forKey: "goal") }
+    }
     @Published private(set) var people: [Person] = []
+    @Published private(set) var insights: [Insight] = []
+    @Published private(set) var summaries: [String: SectorSummary] = [:]
 
     private var pausedUntil = Date.distantPast
     private var isReading = false
@@ -60,6 +67,7 @@ final class Store: ObservableObject {
             Task { @MainActor in
                 await self?.importPending()
                 await self?.readWaiting()
+                self?.showDueCount()
             }
         }
         Task { await importPending() }
@@ -152,6 +160,40 @@ final class Store: ObservableObject {
 
     private func refreshPeople() {
         people = People.build(from: captures, edits: library?.edits ?? [:], myName: myName)
+        insights = Insights.build(from: captures, people: people)
+        summaries = library?.summaries ?? [:]
+        showDueCount()
+    }
+
+    /// The number on the Dock icon: next steps that are due.
+    private func showDueCount() {
+        let due = people.filter { ($0.nextStep?.due ?? .distantFuture) <= Date() }.count
+        NSApp?.dockTile.badgeLabel = due > 0 ? "\(due)" : nil
+    }
+
+    var canWrite: Bool { useGroq && hasKey }
+
+    /// Asks Groq for text. Returns nil after showing the reason it failed.
+    private func write(_ prompt: (system: String, user: String)) async -> String? {
+        guard useGroq, let key = Keychain.load() else { return nil }
+        do {
+            return try await GroqClient.write(prompt, model: model, key: key)
+        } catch GroqError.busy(let wait) {
+            problem = "Groq's limit is reached. Try again in about \(Int(wait.rounded(.up))) seconds."
+        } catch {
+            problem = error.localizedDescription
+        }
+        return nil
+    }
+
+    func draft(for person: Person) async -> String? {
+        await write(GroqWriter.draft(for: person, goal: goal, myName: myName, insights: insights))
+    }
+
+    func summarize(_ sector: String, _ insights: [Insight]) async {
+        let sources = GroqWriter.sources(insights)
+        guard let text = await write(GroqWriter.summary(sector: sector, sources: sources)) else { return }
+        change { try $0.summarize(sector, SectorSummary(text: text, sources: sources, madeAt: Date())) }
     }
 
     func delete(_ id: UUID) { change { try $0.delete(id) } }

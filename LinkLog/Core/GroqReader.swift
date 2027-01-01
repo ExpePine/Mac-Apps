@@ -9,6 +9,8 @@ public struct Reading: Codable, Equatable, Sendable {
         public var relation: Relation
         public var industry, title, reason: String
         public var my_messages: [String]
+        public var last_message_from: String
+        public var insights: [SectorPoint]
     }
     public var type: CaptureKind
     public var summary: String
@@ -63,6 +65,10 @@ public enum GroqReader {
     my_messages: only what the user wrote to that person: an invitation note, or the user's own messages in a \
     conversation, one item for each message. Never include what the other person wrote. Leave it empty if you can't \
     tell who wrote something.
+    last_message_from: in an open conversation, who wrote the last message. "" on any other page or if you can't tell.
+    insights: up to three things this person says in their post or message about what is happening in a business sector, \
+    such as funding, launches, hiring, demand, prices, regulation or problems. One plain sentence each, with their figures \
+    kept exact. Skip greetings, self-promotion without facts, and anything the user wrote. Usually this is empty.
     text: all readable text of the main content, in reading order.
     """
 
@@ -77,7 +83,9 @@ public enum GroqReader {
                              "reactions": count, "comments": count, "reposts": count, "is_person": ["type": "boolean"],
                              "relation": ["type": "string", "enum": Relation.allCases.map(\.rawValue)],
                              "industry": choice(.industry), "title": choice(.title), "reason": choice(.reason),
-                             "my_messages": ["type": "array", "items": string]])
+                             "my_messages": ["type": "array", "items": string],
+                             "last_message_from": ["type": "string", "enum": ["user", "them", ""]],
+                             "insights": ["type": "array", "items": object(["sector": choice(.industry), "point": string])]])
         let schema = object([
             "type": ["type": "string", "enum": CaptureKind.allCases.map(\.rawValue)],
             "summary": string, "topics": ["type": "array", "items": string],
@@ -108,6 +116,13 @@ public enum GroqReader {
     }
 
     public static func reading(status: Int, retryAfter: String?, data: Data) throws -> Reading {
+        let content = try text(status: status, retryAfter: retryAfter, data: data)
+        guard let reading = try? JSONDecoder().decode(Reading.self, from: Data(content.utf8)) else { throw GroqError.badReply }
+        return reading
+    }
+
+    /// The answer's text, or the reason there isn't one.
+    public static func text(status: Int, retryAfter: String?, data: Data) throws -> String {
         struct Reply: Decodable {
             struct Choice: Decodable {
                 struct Message: Decodable { let content: String? }
@@ -127,9 +142,8 @@ public enum GroqReader {
         }
         guard let choice = reply?.choices?.first else { throw GroqError.badReply }
         if choice.finish_reason == "length" { throw GroqError.tooLong }
-        guard let content = choice.message.content,
-              let reading = try? JSONDecoder().decode(Reading.self, from: Data(content.utf8)) else { throw GroqError.badReply }
-        return reading
+        guard let content = choice.message.content, !content.isEmpty else { throw GroqError.badReply }
+        return content
     }
 }
 
@@ -147,6 +161,8 @@ extension Capture {
             entry.relation = $0.relation == .unknown ? nil : $0.relation
             entry.groups = ["industry": $0.industry, "title": $0.title, "reason": $0.reason]
             entry.myMessages = $0.my_messages
+            entry.theyWroteLast = $0.last_message_from.isEmpty ? nil : $0.last_message_from == "them"
+            entry.insights = $0.insights
             return entry
         }
         waitingForGroq = false

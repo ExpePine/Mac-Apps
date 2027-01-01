@@ -18,8 +18,9 @@ struct SettingsView: View {
                 Link("Get a key", destination: URL(string: "https://console.groq.com/keys")!)
             }
             TextField("Your name on LinkedIn", text: $store.myName, prompt: Text("So LinkLog knows which messages are yours"))
+            TextField("Your aim, for message drafts", text: $store.goal, axis: .vertical).lineLimit(2...4)
             ForEach(Facet.allCases) { facet in
-                TextField("\(facet.name) choices", text: Binding(
+                TextField(facet == .industry ? "Industry and sector choices" : "\(facet.name) choices", text: Binding(
                     get: { store.optionText[facet] ?? "" }, set: { store.optionText[facet] = $0 }), axis: .vertical)
                     .lineLimit(2...4)
             }

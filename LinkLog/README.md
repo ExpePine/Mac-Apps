@@ -58,11 +58,23 @@ Nothing is checked in the background. A status changes only when you capture a p
 - People are matched by name. Two people with the same name are kept apart only when you captured each one's profile page.
 - You can change the choices for each group in Settings. They apply to new captures, or to old ones after **Read again**.
 
+## To do
+
+Shows the next step for each person, soonest first, and puts the number due on the Dock icon while LinkLog is open. Steps are worked out from your captures: check a request after 7 days, say hello once accepted, reply if they wrote last, follow up after 7 days without a reply. Click a person to set a meeting date or reminder, tick "We met" and add notes.
+
+**Draft a message** asks Groq for a short message based on your aim in Settings and what you captured about the person. LinkLog never sends anything. Copy it, check it and send it yourself.
+
+## Sectors
+
+Collects what people say is happening in each sector, from captured posts and conversations and from your notes, with who said it and when. **Summarize** asks Groq for a short summary of the newest 40 points, with numbers that point back to each source. These are individual views picked out by AI, so check anything important.
+
+Sectors use the industry choices in Settings. Older captures need **Read again**.
+
 ## Privacy
 
 - Nothing is captured until you press Capture.
 - The extension doesn't read or change the page's code. It uses the screenshot, page title and address.
-- Each screenshot is sent to Groq, including anything private in it, such as messages. Turn this off in LinkLog's Settings to read text on your Mac only.
+- Each screenshot is sent to Groq, including anything private in it, such as messages. Message drafts and sector summaries send Groq the related notes and messages when you press their buttons. Turn this off in LinkLog's Settings to read text on your Mac only.
 - Groq says it doesn't keep requests by default but may log them for up to 30 days to investigate errors or abuse. You can opt out in its Data Controls settings. See [its data page](https://console.groq.com/docs/your-data).
 - Your Groq key is stored in the Mac's Keychain, not in this repository. The extension never sees it.
 - Captures are stored unencrypted in `~/Library/Application Support/LinkLog`.

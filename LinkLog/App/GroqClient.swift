@@ -4,17 +4,28 @@ import Foundation
 enum GroqClient {
     static func read(image: URL, capture: Capture, model: String, key: String,
                      myName: String, options: [Facet: [String]]) async throws -> Reading {
+        let body = try GroqReader.body(jpeg: smallJPEG(image), model: model, pageTitle: capture.pageTitle,
+                                       url: capture.url, kind: capture.kindChosen ? capture.kind : nil,
+                                       myName: myName, options: options)
+        let (status, retryAfter, data) = try await send(body, key: key)
+        return try GroqReader.reading(status: status, retryAfter: retryAfter, data: data)
+    }
+
+    static func write(_ prompt: (system: String, user: String), model: String, key: String) async throws -> String {
+        let (status, retryAfter, data) = try await send(GroqWriter.body(prompt, model: model), key: key)
+        return try GroqReader.text(status: status, retryAfter: retryAfter, data: data)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func send(_ body: Data, key: String) async throws -> (Int, String?, Data) {
         var request = URLRequest(url: GroqReader.endpoint, timeoutInterval: 90)
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try GroqReader.body(jpeg: smallJPEG(image), model: model, pageTitle: capture.pageTitle,
-                                               url: capture.url, kind: capture.kindChosen ? capture.kind : nil,
-                                               myName: myName, options: options)
+        request.httpBody = body
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = response as? HTTPURLResponse
-        return try GroqReader.reading(status: http?.statusCode ?? 0,
-                                      retryAfter: http?.value(forHTTPHeaderField: "retry-after"), data: data)
+        return (http?.statusCode ?? 0, http?.value(forHTTPHeaderField: "retry-after"), data)
     }
 
     /// At most 2,000 pixels wide: still readable, and a much smaller upload than a full Retina screenshot.

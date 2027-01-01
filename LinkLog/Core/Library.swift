@@ -6,8 +6,11 @@ public struct Library {
     public private(set) var captures: [Capture]
     public private(set) var edits: [String: PersonEdit] = [:]
 
+    public private(set) var summaries: [String: SectorSummary] = [:]
+
     private var index: URL { folder.appendingPathComponent("library.json") }
     private var editsFile: URL { folder.appendingPathComponent("people.json") }
+    private var summariesFile: URL { folder.appendingPathComponent("sectors.json") }
     private var images: URL { folder.appendingPathComponent("Screenshots", isDirectory: true) }
 
     /// Throws if an existing library can't be read, so it is never overwritten with an empty one.
@@ -21,6 +24,9 @@ public struct Library {
         }
         if FileManager.default.fileExists(atPath: editsFile.path) {
             edits = try JSONDecoder().decode([String: PersonEdit].self, from: Data(contentsOf: editsFile))
+        }
+        if FileManager.default.fileExists(atPath: summariesFile.path) {
+            summaries = try JSONDecoder().decode([String: SectorSummary].self, from: Data(contentsOf: summariesFile))
         }
     }
 
@@ -48,6 +54,13 @@ public struct Library {
         change(&new[person, default: PersonEdit()])
         try JSONEncoder().encode(new).write(to: editsFile, options: .atomic)
         edits = new
+    }
+
+    public mutating func summarize(_ sector: String, _ summary: SectorSummary) throws {
+        var new = summaries
+        new[sector] = summary
+        try JSONEncoder().encode(new).write(to: summariesFile, options: .atomic)
+        summaries = new
     }
 
     private mutating func save(_ new: [Capture]) throws {

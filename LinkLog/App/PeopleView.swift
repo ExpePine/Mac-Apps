@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Switches between the two screens.
 struct RootView: View {
-    enum Section: String { case captures, people }
+    enum Section: String { case captures, people, todo, sectors }
+    @EnvironmentObject private var store: Store
     @AppStorage("section") private var section = Section.captures
 
     var body: some View {
@@ -11,6 +12,8 @@ struct RootView: View {
             switch section {
             case .captures: ContentView()
             case .people: PeopleView()
+            case .todo: ToDoView()
+            case .sectors: SectorsView()
             }
         }
         .toolbar {
@@ -18,9 +21,17 @@ struct RootView: View {
                 Picker("Show", selection: $section) {
                     Text("Captures").tag(Section.captures)
                     Text("People").tag(Section.people)
+                    Text("To do").tag(Section.todo)
+                    Text("Sectors").tag(Section.sectors)
                 }
                 .pickerStyle(.segmented)
             }
+        }
+        .alert("LinkLog", isPresented: Binding(get: { store.problem != nil },
+                                               set: { if !$0 { store.problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.problem ?? "")
         }
     }
 }
@@ -28,11 +39,12 @@ struct RootView: View {
 struct PeopleView: View {
     /// Industry with titles sorted inside it is the default; every other way is one click away.
     enum Grouping: String, CaseIterable, Identifiable {
-        case industryTitle, industry, title, reason, label, status
+        case industryTitle, industry, title, reason, label, stage, status
         var id: String { rawValue }
         var name: String {
             switch self {
             case .industryTitle: return "Industry, then title"
+            case .stage: return "Stage"
             case .status: return "Status"
             default: return Facet(rawValue: rawValue)?.name ?? ""
             }
@@ -40,6 +52,7 @@ struct PeopleView: View {
         func group(_ person: Person) -> String {
             switch self {
             case .industryTitle: return person.industry
+            case .stage: return person.stage.label
             case .status: return person.relation.label
             default: return Facet(rawValue: rawValue).map { person[$0] } ?? ""
             }
@@ -104,6 +117,7 @@ struct PeopleView: View {
                     TableColumn("Title") { Text($0.title) }
                     TableColumn("Why connected") { Text($0.reason) }
                     TableColumn("My label") { Text($0.label) }
+                    TableColumn("Stage") { Text($0.stage.label) }
                     TableColumn("Status") { Text($0.statusLabel) }
                     TableColumn("What I wrote") { person in
                         Text(person.wrote).lineLimit(2).help(person.wrote)
@@ -118,7 +132,7 @@ struct PeopleView: View {
             }
             if let person = store.people.first(where: { $0.id == selection }) {
                 Divider()
-                PersonDetail(person: person).id(person.id).frame(height: 230)
+                PersonDetail(person: person).id(person.id).frame(height: 290)
             }
         }
         .searchable(text: $query, prompt: "Search people and messages")
@@ -136,10 +150,86 @@ struct PeopleView: View {
     }
 }
 
-private struct PersonDetail: View {
+struct PersonDetail: View {
     @EnvironmentObject private var store: Store
     let person: Person
     @State private var message = ""
+    @State private var note = ""
+    @State private var noteSector = ""
+    @State private var draft = ""
+    @State private var isDrafting = false
+
+    /// A date that can be switched on and off.
+    private func dateRow(_ title: String, _ date: Date?, _ set: @escaping (Date?) -> Void) -> some View {
+        HStack {
+            Toggle(title, isOn: Binding(get: { date != nil }, set: { set($0 ? Date().addingTimeInterval(86400) : nil) }))
+            if let date {
+                DatePicker(title, selection: Binding(get: { date }, set: { set($0) })).labelsHidden()
+            }
+        }
+    }
+
+    @ViewBuilder private var meeting: some View {
+        if let step = person.nextStep { Text("Next: \(step.text)").fontWeight(.medium) }
+        HStack(spacing: 20) {
+            dateRow("Meeting", person.meetingAt) { new in store.edit(person) { $0.meetingAt = new } }
+            Toggle("We met", isOn: Binding(get: { person.met }, set: { new in store.edit(person) { $0.met = new } }))
+            dateRow("Remind me", person.followUpAt) { new in store.edit(person) { $0.followUpAt = new } }
+        }
+        Text("Notes on what they told you").font(.subheadline).fontWeight(.semibold)
+        ForEach(Array(person.notes.enumerated()), id: \.offset) { index, saved in
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(saved.text).textSelection(.enabled)
+                    Text("\(saved.sector.isEmpty ? "No sector" : saved.sector), \(saved.date.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Remove") {
+                    store.edit(person) { if $0.notes?.indices.contains(index) == true { $0.notes?.remove(at: index) } }
+                }
+            }
+        }
+        HStack {
+            TextField("Add a note", text: $note, axis: .vertical)
+            Picker("Sector", selection: $noteSector) {
+                Text("No sector").tag("")
+                ForEach(options(.industry), id: \.self) { Text($0).tag($0) }
+            }
+            .labelsHidden()
+            .frame(width: 180)
+            Button("Add note") {
+                let new = PersonNote(text: note, sector: noteSector)
+                store.edit(person) { $0.notes = ($0.notes ?? []) + [new] }
+                note = ""
+            }
+            .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .onAppear { noteSector = person.industry }
+    }
+
+    /// LinkLog only drafts. The user copies, checks and sends the message on LinkedIn.
+    @ViewBuilder private var drafting: some View {
+        HStack {
+            Button(isDrafting ? "Drafting…" : "Draft a message") {
+                isDrafting = true
+                Task {
+                    if let text = await store.draft(for: person) { draft = text }
+                    isDrafting = false
+                }
+            }
+            .disabled(isDrafting || !store.canWrite)
+            if !draft.isEmpty {
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(draft, forType: .string)
+                }
+            }
+            if !store.canWrite { Text("Needs your Groq key in Settings.").font(.caption).foregroundStyle(.secondary) }
+        }
+        if !draft.isEmpty { TextField("Draft", text: $draft, axis: .vertical).lineLimit(3...10) }
+    }
 
     /// Includes the current value, even if it was since removed in Settings.
     private func options(_ facet: Facet) -> [String] {
@@ -178,6 +268,8 @@ private struct PersonDetail: View {
                         ForEach(Relation.allCases) { Text($0.label).tag($0) }
                     }
                 }
+                meeting
+                drafting
                 Text("What I wrote").font(.subheadline).fontWeight(.semibold)
                 if person.messages.isEmpty { Text("Nothing captured yet.").foregroundStyle(.secondary) }
                 ForEach(Array(person.messages.enumerated()), id: \.offset) { _, sent in
@@ -192,7 +284,10 @@ private struct PersonDetail: View {
                     TextField("Add something you wrote", text: $message, axis: .vertical)
                     Button("Add") {
                         let text = message
-                        store.edit(person) { $0.messages.append(text) }
+                        store.edit(person) { 
+                            $0.messages.append(text)
+                            $0.messagedAt = Date()
+                        }
                         message = ""
                     }
                     .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

@@ -75,12 +75,6 @@ struct ContentView: View {
                       contentType: .commaSeparatedText, defaultFilename: "LinkLog") { result in
             if case .failure(let error) = result { store.problem = error.localizedDescription }
         }
-        .alert("LinkLog", isPresented: Binding(get: { store.problem != nil },
-                                               set: { if !$0 { store.problem = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(store.problem ?? "")
-        }
     }
 }
 

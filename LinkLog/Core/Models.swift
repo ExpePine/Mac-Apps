@@ -37,6 +37,16 @@ public struct TextLine: Codable, Equatable, Sendable {
     }
 }
 
+/// Something a person said about what is happening in a sector.
+public struct SectorPoint: Codable, Equatable, Sendable {
+    public var sector: String
+    public var point: String
+    public init(sector: String, point: String) {
+        self.sector = sector
+        self.point = point
+    }
+}
+
 /// One person or post found in a capture. A single screenshot can hold several.
 public struct Entry: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
@@ -55,6 +65,9 @@ public struct Entry: Codable, Equatable, Identifiable, Sendable {
     public var groups: [String: String]?
     /// What the user wrote to this person.
     public var myMessages: [String]?
+    /// In a conversation, true if the last message is theirs.
+    public var theyWroteLast: Bool?
+    public var insights: [SectorPoint]?
 
     public init(id: UUID = UUID(), name: String = "", headline: String = "", detail: String = "",
                 when: String = "", degree: String = "", reactions: Int? = nil,
