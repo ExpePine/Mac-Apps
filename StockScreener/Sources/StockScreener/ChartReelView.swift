@@ -74,8 +74,14 @@ struct ChartReelView: View {
 
     // MARK: Items
 
+    /// The list is asked for on every redraw (a 0.25 s timer redraws): it is worked out again only when what it
+    /// depends on changes, or after 2 s.
+    @State private var itemsMemo = ViewMemo<[ReelItem]>()
     private var items: [ReelItem] {
-        _ = refresh
+        let key = "\(source)|\(refresh)|\(centreSig)|\(column)|\(op)|\(value)|\(alsoFilter)|\(centreMode)|\(mbMonth)|\(mbScope)|\(fOn)|\(mbCenter)|\(sortMode)|\(vm.tableStamp)|\(vm.filterVersion)|\(vm.currentGainerDay)|\(since.count)|\(ScanCenter.shared.reel.count)|\(mbc.events.count)|\(mbf.matched.count)"
+        return itemsMemo.get(key, ttl: 2) { itemsCompute }
+    }
+    private var itemsCompute: [ReelItem] {
         guard let label = vm.labelIndex else { return [] }
         func sym(_ r: SheetRow) -> String { r.text(label).trimmingCharacters(in: .whitespaces).uppercased() }
         var out: [ReelItem] = []

@@ -42,7 +42,12 @@ struct GainerChartsView: View {
 
     // MARK: Lists
 
+    @State private var itemsMemo = ViewMemo<[Item]>()
     private var items: [Item] {
+        let key = "\(scope)|\(mode)|\(day)|\(dailyMin)|\(monthlyMin)|\(monthWindow)|\(vm.tableStamp)|\(vm.filterVersion)|\(vm.priceBook.series.count)|\(vm.priceBook.fetchedAt.timeIntervalSince1970)"
+        return itemsMemo.get(key, ttl: 2) { itemsCompute }
+    }
+    private var itemsCompute: [Item] {
         guard let label = vm.labelIndex else { return [] }
         func sym(_ r: SheetRow) -> String { r.text(label).trimmingCharacters(in: .whitespaces).uppercased() }
         let rows = scope == "My Filter" ? vm.filterRows : vm.table.rows

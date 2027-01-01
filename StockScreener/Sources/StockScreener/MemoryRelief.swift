@@ -270,3 +270,13 @@ enum Par {
         return v
     }
 }
+
+/// A computed view list kept between redraws: recomputed when its key changes or after `ttl` seconds.
+final class ViewMemo<T> {
+    private var key = "", at = Date.distantPast, value: T?
+    func get(_ k: String, ttl: TimeInterval, _ make: () -> T) -> T {
+        if k == key, let v = value, Date().timeIntervalSince(at) < ttl { return v }
+        let v = make(); key = k; at = Date(); value = v
+        return v
+    }
+}
