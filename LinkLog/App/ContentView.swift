@@ -14,7 +14,16 @@ struct ContentView: View {
         store.captures.filter { (filter == nil || $0.kind == filter) && $0.matches(query) }
     }
 
+    /// macOS may not offer the Safari extension when the app runs from its DMG or a temporary copy.
+    private var isMisplaced: Bool {
+        let path = Bundle.main.bundlePath
+        return path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/")
+    }
+
     private var notice: String? {
+        if isMisplaced {
+            return "LinkLog isn't running from Applications, so Safari may not find its extension. Quit, drag LinkLog into Applications, and open it from there."
+        }
         if store.useGroq && !store.hasKey {
             return "Add your Groq API key in LinkLog > Settings. Until then, text is read on this Mac only."
         }
