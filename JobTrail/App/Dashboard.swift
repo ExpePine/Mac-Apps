@@ -13,6 +13,8 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     private let window: NSWindow
     private lazy var searchService = Search.current?.rawValue // read once, because Keychain can ask you each time
 
+    private lazy var groqKey = Keychain.read("groq") != nil
+
     override init() {
         view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -53,8 +55,19 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMes
             case "status":
                 let on = await extensionIsOn()
                 return (["safari": on, "login": SMAppService.mainApp.status == .enabled, "clip": Option.clip.isOn, "downloads": Option.downloads.isOn,
-                         "autofind": Option.autofind.isOn, "search": (searchService as Any?) ?? NSNull()] as [String: Any], nil)
+                         "autofind": Option.autofind.isOn, "search": (searchService as Any?) ?? NSNull(),
+                         "groqKey": groqKey, "groq": groqKey && Option.groq.isOn, "linklog": Shots.hasLinkLog] as [String: Any], nil)
             case "search": return (try await Search.run(body["queries"] as? [String] ?? []), nil)
+            case "shot":
+                guard let data = Data(base64Encoded: body["data"] as? String ?? "") else { throw CocoaError(.coderInvalidValue) }
+                return (try await Shots.add(data), nil)
+            case "pasteShot":
+                guard let data = Shots.copied() else { return (NSNull(), nil) }
+                return (try await Shots.add(data), nil)
+            case "readShot": return (try await Shots.read(body["file"] as? String ?? ""), nil)
+            case "picture": return ("data:image/jpeg;base64," + (try Shots.jpeg(body["file"] as? String ?? "", size: 1600)).base64EncodedString(), nil)
+            case "groq": return (try await Shots.ask(body["request"] as? String ?? "", picture: body["file"] as? String), nil)
+            case "linklog": return (try Shots.fromLinkLog(), nil)
             case "save": return (try await save(body["content"] as? String ?? "", as: body["name"] as? String ?? "job-trail"), nil)
             default: return (try answer(body), nil)
             }
@@ -69,9 +82,15 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMes
             guard let option = Option(rawValue: body["name"] as? String ?? "") else { throw CocoaError(.coderInvalidValue) }
             try watcher?.set(option, on: on)
         case "key":
+            if body["name"] as? String == "groq" {
+                try Keychain.write("groq", body["key"] as? String ?? "")
+                groqKey = Keychain.read("groq") != nil
+                return true
+            }
             guard let service = Search.Service(rawValue: body["name"] as? String ?? "") else { throw CocoaError(.coderInvalidValue) }
             try Keychain.write(service.rawValue, body["key"] as? String ?? "")
             searchService = Search.current?.rawValue
+        case "removePicture": try Shots.remove(body["file"] as? String ?? "")
         case "copy":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(body["text"] as? String ?? "", forType: .string)

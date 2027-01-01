@@ -1,4 +1,4 @@
-JOB TRAIL 2.2
+JOB TRAIL 2.3
 
 One Mac app with its Safari extension inside. Needs macOS 13 or later and Safari 16.4 or later. Intel and Apple silicon.
 
@@ -20,6 +20,12 @@ INSTALL (once)
 5. Safari > Settings > Extensions: tick Job Trail, and choose Always Allow for naukri.com and linkedin.com.
 6. In the Job Trail window, press Turn on next to "Let Job Trail save things by itself". macOS asks to let it use
    Downloads. If macOS later asks about pasting from Safari, allow it, or posts can't be saved by themselves.
+
+
+IF YOU HAVE LINKLOG
+
+Job Trail does its job now. Under Screenshots, press Bring in to copy your captures, people, notes and sector summaries.
+Check they're there, then switch LinkLog Capture off in Safari > Settings > Extensions and delete LinkLog.
 
 
 IF YOU HAVE INVITE TRACKER
@@ -46,8 +52,13 @@ WHAT HAPPENS BY ITSELF
 - Importing LinkedIn's data file once you download it: everyone you invited, your messages and who accepted.
 - Putting those people beside your jobs at the same company, in one list: Jobs and people.
 
+- A to-do list: jobs to apply to, people to contact at those companies, replies and follow-ups.
+
 WHAT TAKES A CLICK
 
+- Capturing a LinkedIn page: click Job Trail in Safari's toolbar, then Capture. It takes one screenshot of the part you
+  can see. Job Trail lists the people, messages and posts in it under Screenshots, and puts people beside your Naukri
+  jobs at the same company. You can also drop a screenshot on the window, or paste one under Screenshots.
 - Keeping a part of a job description: select it in Job Trail and press Save chip, or select it on the job page,
   right-click and choose Save to JD chips. They collect under JD chips.
 - Finding people for a job you haven't applied to: open the job in Job Trail and press Find people.
@@ -80,3 +91,17 @@ none of these. Nobody outside LinkedIn can promise how it treats an account.
 
 Everything stays on this Mac, in ~/Library/Application Support/Job Trail and in Safari. The one exception:
 if you add a search key, the company's name and the roles searched for go to that search service.
+
+
+CAPTURE AND LINKEDIN'S RULES
+
+LinkedIn's User Agreement (section 8.2) restricts software, including browser plugins, that copies its service. It may
+count Capture, even though it runs only when you press it and never reads or changes the page. Use it sparingly, and
+read LinkedIn's current terms. If you'd rather not risk it, take a normal Mac screenshot and drop it on Job Trail.
+
+
+GROQ (optional)
+
+Screenshots are read on your Mac. With a free Groq key (console.groq.com/keys) in Settings > Screenshots, and the switch
+beside it turned on, each new screenshot is also sent to Groq, including any private messages in it. Groq sorts people by
+industry and role, picks out sector news and drafts messages. Groq has limits, so several captures in a row can take a while.

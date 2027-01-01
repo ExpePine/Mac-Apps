@@ -1,7 +1,7 @@
 'use strict';
 // People worth contacting about a job, worked out from ordinary web search results. LinkedIn itself is never opened or read.
 (function (root) {
-  const Core = root.Core || require('./core.js');
+  const Core = root.Core || require('./core.js'), Shots = root.Shots || require('./shots.js');
   const { clean, companyWords, profileSlug, normName } = Core;
   const GROUPS = { senior: 'Senior management', hr: 'HR and recruiting' };
   const HR = /\b(talent|recruit\w*|hr|hrbp|human resources?|people (partner|operations|team|lead|manager|ops)|chief people|staffing|sourcer|hiring)\b/i;
@@ -44,6 +44,7 @@
   /** Everyone found who you haven't invited or hidden, one entry each, newest job first. */
   function toConnect(state) {
     const invited = new Set(Object.values(state.invites || {}).filter((i) => i.status !== 'withdrawn').flatMap((i) => [i.slug, 'n:' + normName(i.name)])), out = new Map();
+    for (const p of Shots.people(state)) if (p.relation) { if (p.slug) invited.add(p.slug); invited.add('n:' + normName(p.name)); }
     const jobs = Object.values(state.jobs || {}).filter((j) => state.finds?.[j.key]).sort((a, b) => (b.status === 'applied') - (a.status === 'applied') || b.lastSeen - a.lastSeen);
     for (const job of jobs) for (const p of state.finds[job.key].people) {
       if (state.skips?.[p.slug] || invited.has(p.slug) || invited.has('n:' + normName(p.name))) continue;
@@ -71,7 +72,7 @@
       g.jobs.push(job); g.last = Math.max(g.last, job.lastSeen); of.set(job.key, g);
       for (const { person: p } of links.jobs.get(job.key) || []) {
         placed.add(p.key); g.last = Math.max(g.last, p.invites[0]?.sentAt || 0);
-        g.people.set(p.key, { key: p.key, slug: p.linkSlug || p.slug, name: p.name, title: '', status: p.invites[0]?.status || 'linked', person: p });
+        g.people.set(p.key, { key: p.key, slug: p.linkSlug || p.slug, name: p.name, title: p.headline || '', status: p.status || 'linked', person: p });
       }
     }
     for (const p of toConnect(state)) for (const job of p.jobs) {
@@ -80,7 +81,7 @@
     }
     // A title found earlier still helps once you've invited the person.
     for (const [key, f] of Object.entries(state.finds || {})) for (const p of f.people) { const e = of.get(key)?.people.get('s|' + p.slug); if (e) e.title ||= p.title; }
-    const ORDER = ['connect', 'accepted', 'pending', 'unknown', 'linked', 'withdrawn'];
+    const ORDER = ['connect', 'accepted', 'pending', 'unknown', 'connected', 'invited', 'linked', 'withdrawn'];
     return {
       groups: [...groups.values()].map((g) => ({ ...g, people: [...g.people.values()].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)) })).sort((a, b) => b.last - a.last),
       others: links.people.filter((p) => !placed.has(p.key)),

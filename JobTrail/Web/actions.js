@@ -1,9 +1,10 @@
 'use strict';
 // Every change you can make. The Safari extension and the Mac app run the same code, so both always agree.
 (function (root) {
-  const Core = root.Core || require('./core.js'), People = root.People || require('./people.js');
+  const Core = root.Core || require('./core.js'), People = root.People || require('./people.js'), Shots = root.Shots || require('./shots.js');
   const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : null);
   const Actions = {
+    ...Shots.changes,
     status: (s, m, now) => { const j = own(s.jobs, m.key); if (j) Core.applyStatus(j, m.status, now, true); },
     company: (s, m) => { const j = own(s.jobs, m.key); if (j) { j.company = Core.clean(m.company).slice(0, 200); j.companyEdited = true; } },
     linkedin: (s, m, now) => { const j = own(s.jobs, m.key); if (j) j.linkedin = m.on ? { at: now, url: null } : null; },
@@ -30,7 +31,7 @@
     putBack: (s, m) => { for (const k of ['jobs', 'people', 'invites', 'jds', 'finds']) if (m[k]) s[k] = { ...s[k], ...m[k] }; if (m.post) (s.posts ||= []).splice(m.at || 0, 0, m.post); if (m.chip) (s.chips ||= []).splice(m.at || 0, 0, m.chip); },
     restore: (s, m) => { for (const k of DATA) if (m.data[k] !== undefined) s[k] = m.data[k]; else delete s[k]; s.feedSince = null; },
   };
-  const DATA = ['jobs', 'posts', 'feed', 'settings', 'sites', 'people', 'invites', 'companies', 'lastImport', 'jds', 'chips', 'finds', 'skips'], LISTS = ['posts', 'chips'];
+  const DATA = ['jobs', 'posts', 'feed', 'settings', 'sites', 'people', 'invites', 'companies', 'lastImport', 'jds', 'chips', 'finds', 'skips', 'shots', 'contacts', 'sectors'], LISTS = ['posts', 'chips'];
   const act = (state, m, now) => (Object.hasOwn(Actions, m?.type) ? Actions[m.type](state, m, now) : null);
   /** Two copies of the data, for example after reinstalling: keep everything, and `mine` wins where both have an entry. */
   function merge(mine, other) {

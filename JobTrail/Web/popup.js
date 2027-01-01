@@ -48,6 +48,23 @@ function personView(tab, s) {
       : [note, h('div', { className: 'line' }, count, btn), h('p', { className: 'dim small' }, 'Then send the invitation on LinkedIn yourself, and paste your message there.')]),
   jobs.length > 0 && h('section', {}, h('h2', {}, 'Linked jobs'), h('div', { className: 'picks' }, jobs.map((j) => h('label', {}, h('input', { type: 'checkbox', checked: picked.has(j.key), onchange: (e) => { picked[e.target.checked ? 'add' : 'delete'](j.key); link(); } }), h('span', {}, j.title || 'Untitled job', h('small', { className: 'dim' }, j.company || j.site))))))];
 }
+/** One screenshot of the part of the page you can see, only when you press the button. The page itself is never read or changed. */
+function captureView(tab) {
+  const note = h('input', { placeholder: 'Note (optional)', 'aria-label': 'Note for this capture', maxLength: 500 });
+  const kind = h('select', { 'aria-label': 'What this page is' }, [['', 'Detect from page'], ...Object.entries(Shots.KINDS)].map(([v, t]) => h('option', { value: v }, t)));
+  const go = async () => {
+    btn.disabled = true;
+    try {
+      const image = await Host.api.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 92 });
+      const r = await Host.api.runtime.sendNativeMessage('com.raj.JobTrail', { type: 'capture', url: tab.url, title: tab.title || '', kind: kind.value, note: note.value.trim(), image }).catch(() => null);
+      if (!r?.ok) throw new Error(r?.error || 'The Job Trail app didn’t answer. Open it once, then try again.');
+      btn.textContent = 'Captured'; note.value = '';
+      setTimeout(() => { btn.textContent = 'Capture'; btn.disabled = false; }, 1500);
+    } catch (e) { btn.disabled = false; throw e; }
+  };
+  const btn = h('button', { className: 'primary', onclick: () => go().catch(fail) }, 'Capture');
+  return h('section', {}, h('div', { className: 'line' }, h('h2', {}, 'Capture this page'), btn), h('div', { className: 'capture' }, kind, note), h('p', { className: 'dim small' }, 'Takes a screenshot of the part you can see. Job Trail lists the people, messages and posts in it.'));
+}
 function addSiteView(tab) {
   const host = new URL(tab.url).hostname.replace(/^www\./, '');
   const add = async () => {
@@ -80,7 +97,7 @@ async function draw() {
     const j = s.jobs?.[Core.jobKey(u, site || { host: 'naukri.com' })];
     main = j ? jobView(j, s.jds?.[j.key]) : h('section', {}, h('p', {}, 'Open a job to start tracking it.'), site && h('p', { className: 'dim small' }, 'If this is a job, fix this site’s address pattern in Settings.'));
   } else if (/^https?:/.test(u)) main = addSiteView(tab);
-  app.replaceChildren(...[main, feedView(Core.feedStatus(s, Date.now())),
+  app.replaceChildren(...[linkedin && captureView(tab), main, feedView(Core.feedStatus(s, Date.now())),
     h('div', { className: 'foot' }, h('button', { onclick: () => home('') }, 'Open Job Trail'), h('button', { className: 'link', onclick: () => home('#settings') }, 'Settings'))].flat().filter(Boolean));
 }
 draw().catch(fail);

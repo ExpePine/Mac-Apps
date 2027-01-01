@@ -24,7 +24,8 @@ P
 swiftc Shared/Store.swift test/sandbox/main.swift -o "$SB/MacOS/t"
 codesign -d --entitlements - --xml "/Applications/Job Trail.app/Contents/PlugIns/JobTrailExtension.appex" 2>/dev/null > build/ent.plist
 codesign -s - --entitlements build/ent.plist --force build/Sandbox.app
-"$SB/MacOS/t" && ok "the extension can reach only that folder" || bad "the extension can reach only that folder"
+sips -s format jpeg test/sample-feed.png --out build/sample.jpg >/dev/null
+base64 -i build/sample.jpg | "$SB/MacOS/t" && ok "the extension can reach only that folder" || bad "the extension can reach only that folder"
 
 echo "== The app"
 defaults write com.raj.JobTrail clip -bool true
@@ -32,6 +33,16 @@ open "/Applications/Job Trail.app"
 until_true "the app starts" 'pgrep -x "Job Trail"'
 sleep 5; shot 1-window
 until_true "macOS knows the Safari extension" 'pluginkit -m -A -p com.apple.Safari.web-extension | grep com.raj.JobTrail.Extension'
+
+echo "== A capture from Safari"
+for _ in $(seq 1 45); do grep -q "We shipped the new release" "$DATA/ops.json" 2>/dev/null && break; sleep 1; done
+python3 - "$DATA/ops.json" <<'PY' && ok "the capture is read on the Mac and sorted into posts" || bad "the capture is read on the Mac and sorted into posts"
+import json, sys
+s = [o["m"]["shot"] for o in json.load(open(sys.argv[1])) if o["m"]["type"] == "shot"][0]
+print("ok   read:", s["kind"], [(e["name"], e["headline"], e["when"], e.get("reactions"), e.get("comments")) for e in s["entries"]])
+sys.exit(not (s["kind"] == "post" and [e["name"] for e in s["entries"]] == ["Ana Example", "Sample Ltd"] and s["note"] == "Sample"))
+PY
+[ "$(ls "$DATA/Screenshots" | wc -l)" -eq 1 ] && [ -z "$(ls "$DATA/Inbox")" ] && ok "its picture is kept and the inbox is empty" || bad "its picture is kept and the inbox is empty"
 
 echo "== A copied post link"
 open -a Safari; sleep 6

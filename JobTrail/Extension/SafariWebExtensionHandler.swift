@@ -14,6 +14,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             case "push":
                 guard let state = message["state"] as? [String: String] else { throw CocoaError(.coderInvalidValue) }
                 try Store.save(state)
+            case "capture": try Store.receive(message)
             case "open":
                 let opened = NSWorkspace.shared.open(URL(string: "jobtrail://open")!)
                 reply["ok"] = opened

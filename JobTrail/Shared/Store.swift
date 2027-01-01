@@ -50,6 +50,38 @@ enum Store {
         try JSONSerialization.data(withJSONObject: ops() + [op]).write(to: opsFile, options: .atomic)
     }
 
+    // MARK: Captures, left by the extension for the app to read
+
+    private static var inbox: URL { folder.appendingPathComponent("Inbox", isDirectory: true) }
+
+    /// A screenshot of the LinkedIn page you pressed Capture on.
+    static func receive(_ message: [String: Any]) throws {
+        func refuse(_ why: String) -> NSError { NSError(domain: "JobTrail", code: 1, userInfo: [NSLocalizedDescriptionKey: why]) }
+        guard let address = message["url"] as? String, let parts = URLComponents(string: address), parts.scheme == "https", let host = parts.host?.lowercased(),
+              host == "linkedin.com" || host.hasSuffix(".linkedin.com") else { throw refuse("This page isn’t on LinkedIn, so nothing was saved.") }
+        let prefix = "data:image/jpeg;base64,"
+        guard let image = message["image"] as? String, image.hasPrefix(prefix), image.utf8.count < 50_000_000,
+              let data = Data(base64Encoded: String(image.dropFirst(prefix.count))), data.starts(with: [0xFF, 0xD8, 0xFF]) else { throw refuse("Safari didn’t return a usable screenshot.") }
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let id = UUID().uuidString
+        var details: [String: Any] = ["url": address, "at": (Date().timeIntervalSince1970 * 1000).rounded()]
+        for key in ["title", "kind", "note"] { details[key] = String((message[key] as? String ?? "").prefix(1000)) }
+        try data.write(to: inbox.appendingPathComponent(id + ".jpg"), options: .atomic)
+        // Written last: a .json file means the capture is complete.
+        try JSONSerialization.data(withJSONObject: details).write(to: inbox.appendingPathComponent(id + ".json"), options: .atomic)
+    }
+
+    static func waiting() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: inbox.path)) ?? []).filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
+    }
+
+    static func capture(_ id: String) throws -> (image: Data, details: [String: Any]) {
+        let details = try JSONSerialization.jsonObject(with: Data(contentsOf: inbox.appendingPathComponent(id + ".json"))) as? [String: Any] ?? [:]
+        return (try Data(contentsOf: inbox.appendingPathComponent(id + ".jpg")), details)
+    }
+
+    static func clear(_ id: String) { for type in [".json", ".jpg"] { try? FileManager.default.removeItem(at: inbox.appendingPathComponent(id + type)) } }
+
     private static func isJSON(_ text: String) -> Bool {
         (try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed)) != nil
     }

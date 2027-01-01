@@ -1,7 +1,7 @@
 'use strict';
 // Your invitation history from LinkedIn's data file, and which people belong to which job.
 (function (root) {
-  const Core = root.Core || require('./core.js');
+  const Core = root.Core || require('./core.js'), Shots = root.Shots || require('./shots.js');
   const { clean, normName, personKey, INTERNAL_ID, companyWords, sameWords } = Core;
   const DAY = 864e5, MAX = 300 * 1024 * 1024;
   const WANTED = /(?:^|[\\/])(invitations|connections)\.csv$/i;
@@ -230,7 +230,7 @@
       if (!p) map.set('s|' + l.slug, p = { key: 's|' + l.slug, name: l.name, slug: l.slug, url: l.url, invites: [], company: state.companies?.['s|' + l.slug] || '', linked: [], since: l.linkedAt });
       p.linked = l.jobKeys; p.linkSlug = l.slug;
     }
-    return [...map.values()].sort((a, b) => (b.invites[0]?.sentAt || b.since || 0) - (a.invites[0]?.sentAt || a.since || 0));
+    return Shots.join(state, [...map.values()]).sort((a, b) => (b.invites[0]?.sentAt || b.since || 0) - (a.invites[0]?.sentAt || a.since || 0));
   }
   /** Returns { people, jobs: job key -> [{person, how}], of: person key -> [{job, how}] }. */
   function connect(state) {
@@ -238,7 +238,7 @@
     const put = (k, e) => push(known, k, e), initials = (w) => w.map((x) => x[0]).join('');
     for (const p of people) {
       if (p.company) { const w = companyWords(p.company); if (w.length) for (const k of new Set(['j ' + w.join(''), 'f ' + w[0], 'i ' + initials(w)])) put(k, { w, p }); }
-      else {
+      if (!p.stated && p.invites.length) {
         const t = fold(p.invites.map((i) => i.note).join(' \n ')).toLowerCase();
         const seen = [t, t.replace(/['’]/g, ''), t.replace(/\./g, ''), t.replace(/['’.]/g, '')].join(' ').match(/[\p{L}\p{N}]+/gu) || [];
         for (const x of new Set(seen.flatMap((x) => (x.endsWith('s') ? [x, x.slice(0, -1)] : [x])))) push(words, x, p);

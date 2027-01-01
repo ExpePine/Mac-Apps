@@ -1,8 +1,8 @@
 import AppKit
 
-/// Things you can switch in Settings. Watching copied links and Downloads is off until you turn it on. Finding people needs a key first.
+/// Things you can switch in Settings. Watching copied links and Downloads is off until you turn it on. Finding people and Groq need a key first.
 enum Option: String {
-    case clip, downloads, autofind
+    case clip, downloads, autofind, groq
     var isOn: Bool { UserDefaults.standard.object(forKey: rawValue) as? Bool ?? (self == .autofind) }
 }
 
@@ -17,6 +17,8 @@ final class Watcher {
     private var stateDate: Date?
     private var copies = NSPasteboard.general.changeCount
     private var importing = false
+    private var reading = false
+    private var tries: [String: Int] = [:]
 
     init(dashboard: Dashboard) { self.dashboard = dashboard }
 
@@ -40,6 +42,7 @@ final class Watcher {
             let date = latestState()
             if date != stateDate { stateDate = date; dashboard.changed(); onChange?() }
         }
+        if ticks % 2 == 1 { readCapture() }
         if ticks % 10 == 5, Option.downloads.isOn { checkDownloads() }
     }
 
@@ -70,6 +73,21 @@ final class Watcher {
     private func saveCopied(_ board: NSPasteboard) {
         guard let text = board.string(forType: .string), text.count < 2000, text.contains("linkedin.com/") else { return }
         dashboard.call("return await jobTrailCopied(url)", ["url": text]) { [weak self] saved in if saved as? Bool == true { self?.onSaved?("Post saved") } }
+    }
+
+    // MARK: Captures from Safari
+
+    private func readCapture() {
+        guard !reading, let id = Store.waiting().first(where: { tries[$0, default: 0] < 3 }) else { return }
+        reading = true
+        tries[id, default: 0] += 1
+        Task { @MainActor in
+            defer { self.reading = false }
+            guard let item = try? Store.capture(id), let shot = try? await Shots.add(item.image, id: id, details: item.details) else { return }
+            // It leaves the inbox only once the page has saved it.
+            let saved = await withCheckedContinuation { next in self.dashboard.call("return await jobTrailShot(shot)", ["shot": shot]) { next.resume(returning: $0 as? Bool == true) } }
+            if saved { Store.clear(id); self.onSaved?("Capture added") }
+        }
     }
 
     // MARK: LinkedIn's data file
