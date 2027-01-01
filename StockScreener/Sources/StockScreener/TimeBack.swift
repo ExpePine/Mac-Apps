@@ -17,6 +17,8 @@ struct TimeBackView: View {
     @State private var playing = false
     @State private var firstK = 2
     @State private var sent: String?
+    @StateObject private var lw = LWChartHolder()
+    @State private var showChart = true
 
     private var conds: [String] { condsRaw.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
 
@@ -32,7 +34,10 @@ struct TimeBackView: View {
             Text("Conditions, one per line (F syntax: LINE_STEPS = 4 · DELSMA > 60 + JMP > 80 · A crosses B)").font(.caption).foregroundStyle(.secondary)
             TextEditor(text: $condsRaw).font(.body.monospaced()).frame(height: 90)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            suggestions
+            actions
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let sent { Text(sent).font(.caption).foregroundStyle(.green) }
             if let r = res { result(r) } else if busy { ProgressView("Going back through \(symbol.uppercased())'s days…") }
             Spacer(minLength: 0)
         }
@@ -42,6 +47,11 @@ struct TimeBackView: View {
             guard play < r.days.count else { playing = false; return }
             try? await Task.sleep(nanoseconds: 90_000_000)
             if playing { withAnimation(.easeOut(duration: 0.15)) { play += 1 } }
+        }
+        .onChange(of: play) { p in
+            guard let r = res, !r.days.isEmpty, showChart else { return }
+            let i = max(0, min(r.days.count - 1, p - 1))
+            lw.setRange(from: r.days[0], to: r.days[max(i, min(5, r.days.count - 1))])
         }
     }
 
@@ -84,17 +94,52 @@ struct TimeBackView: View {
             let never = r.conds.indices.filter { ci in !seq.contains { $0.cond == ci } }
             if !never.isEmpty { Text("Not true on the end day: " + never.map { r.conds[$0] }.joined(separator: ", ")).font(.caption).foregroundStyle(.orange) }
         }
-        if seq.count >= 1 {
-            let gap = max(1, zip(seq.dropFirst(), seq).map { $0.day - $1.day }.max() ?? 1)
-            HStack {
-                Button("Full sequence → PRO") { send(seq.map { r.conds[$0.cond] }, gap: gap, pro: true) }.disabled(seq.count < 2)
-                Stepper("first \(firstK) steps", value: $firstK, in: 2...max(2, seq.count)).fixedSize()
-                Button("First steps → PRO") { send(seq.prefix(firstK).map { r.conds[$0.cond] }, gap: gap, pro: true) }.disabled(seq.count < 2)
-                Button("End formula → Formula counts") { send(seq.map { r.conds[$0.cond] }, gap: gap, pro: false) }
+        if showChart, !symbol.isEmpty {
+            // the delivery chart grows day by day with the animation; orange arrows = the day each became true
+            DeliveryMiniChart(symbol: symbol.uppercased(), lw: lw).frame(minHeight: 220, idealHeight: 280)
+        }
+    }
+
+    // MARK: actions (always shown; enabled once there's a sequence)
+
+    private var seq: [(cond: Int, day: Int)] { res?.sequence ?? [] }
+    private var gap: Int { max(1, zip(seq.dropFirst(), seq).map { $0.day - $1.day }.max() ?? 1) }
+
+    @ViewBuilder private var actions: some View {
+        HStack {
+            Button("Copy full sequence to PRO") { if let r = res { send(seq.map { r.conds[$0.cond] }, gap: gap, pro: true) } }
+                .disabled(seq.count < 2)
+            Stepper("first \(firstK)", value: $firstK, in: 2...max(2, seq.count)).fixedSize()
+            Button("Copy first steps to PRO") { if let r = res { send(seq.prefix(firstK).map { r.conds[$0.cond] }, gap: gap, pro: true) } }
+                .disabled(seq.count < 2)
+            Button("End formula → Formula counts") { if let r = res { send(seq.map { r.conds[$0.cond] }, gap: gap, pro: false) } }
+                .disabled(seq.isEmpty)
+            Toggle("Delivery chart", isOn: $showChart).toggleStyle(.checkbox)
+        }
+        .help(res == nil ? "Press Go back first" : seq.count < 2 ? "Fewer than 2 conditions true on the end day" : "PRO gap will be \(gap) trading days (longest wait between steps here)")
+    }
+
+    // MARK: spelling suggestions for the word being typed (last word of the text)
+
+    private var allNames: [String] {
+        Array(Set(vm.headers + ScreenerViewModel.deliveryColumnNames + ScreenerViewModel.priceT3Names + SlopeDef.all.map(\.name))).sorted()
+    }
+    private var partial: String {
+        let tail = condsRaw.reversed().prefix { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "/" }
+        return String(tail.reversed())
+    }
+    @ViewBuilder private var suggestions: some View {
+        let p = partial.uppercased()
+        let m = p.count < 2 ? [] : allNames.filter { $0.uppercased().hasPrefix(p) && $0.uppercased() != p }.prefix(8)
+            + allNames.filter { !$0.uppercased().hasPrefix(p) && $0.uppercased().contains(p) }.prefix(p.count < 2 ? 0 : 4)
+        if !m.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "text.cursor").foregroundStyle(.secondary)
+                ForEach(Array(m), id: \.self) { n in
+                    Button(n) { condsRaw = String(condsRaw.dropLast(partial.count)) + n + " " }
+                        .buttonStyle(.bordered).controlSize(.small).font(.caption.monospaced())
+                }
             }
-            Text("PRO gap set to \(gap) trading day\(gap == 1 ? "" : "s") — the longest wait between steps here (change it in PRO ⛓).")
-                .font(.caption2).foregroundStyle(.secondary)
-            if let sent { Text(sent).font(.caption).foregroundStyle(.green) }
         }
     }
 
@@ -114,7 +159,13 @@ struct TimeBackView: View {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
         busy = true; defer { busy = false }
         switch await TimeBack.run(vm, symbol: symbol, end: f.string(from: end), lookback: lookback, conds: conds) {
-        case .success(let r): res = r; playing = true
+        case .success(let r):
+            res = r
+            lw.extraMarkers = r.sequence.enumerated().map { i, s in
+                LWChartData.Marker(time: r.days[s.day], text: "\(i + 1)", color: "#FF9800", shape: "arrowUp", info: r.conds[s.cond])
+            }
+            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: "chart.styleRev") + 1, forKey: "chart.styleRev")   // chart redraws with the arrows
+            playing = true
         case .failure(let e): error = e.message
         }
     }

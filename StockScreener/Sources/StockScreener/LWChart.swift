@@ -532,6 +532,8 @@ struct LWChartData: Encodable {
 
 final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
     let view: WKWebView
+    /// Extra markers this chart's owner adds (Timeback machine: the day each condition became true).
+    var extraMarkers: [LWChartData.Marker] = []
     private var ready = false
     private var pending: String?
     @Published var failed = false
@@ -585,6 +587,7 @@ final class LWChartHolder: NSObject, ObservableObject, WKNavigationDelegate, WKS
             data.markers += CustomMarks.shared.markers(sym)
             data.pine += CustomMarks.shared.shades(sym)
         }
+        data.markers += extraMarkers
         if data.period != "D" { data = data.collapsed(data.period) }
         let js = "window.setData(\(data.json))"
         if ready { view.evaluateJavaScript(js) { [weak self] r, e in self?.handle(r, e) } } else { pending = js }
