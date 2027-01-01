@@ -42,3 +42,13 @@ test('job descriptions and chips', () => {
   const undo = { jobs: { a: s.jobs.a }, jds: { a: s.jds.a } }; Actions.act(s, { type: 'removeJob', key: 'a' }, 7); assert.ok(!s.jds.a); assert.equal(s.chips.length, 1); Actions.act(s, { type: 'putBack', ...undo }, 8); assert.ok(s.jds.a && s.jobs.a);
   const back = Actions.fromBackup(JSON.parse(JSON.stringify({ app: 'job-trail', ...s }))); assert.equal(back.chips.length, 1); assert.ok(back.jds.a); assert.equal(Actions.merge({ chips: [] }, s).chips.length, 1);
 });
+test('jobs and people meet under one company', () => {
+  const People = require('../Web/people.js'), D = Core.DAY, J = (key, o) => ({ key, title: key, company: 'Example Payments', lastSeen: 5 * D, status: 'seen', ...o }), I = (slug, note, status = 'pending') => ({ key: slug + '@1', slug, name: slug.toUpperCase(), note, sentAt: 6 * D, status });
+  const s = { jobs: { a: J('a'), b: J('b', { company: 'Example Payments Pvt Ltd' }), c: J('c', { company: '', lastSeen: 9 * D }), d: J('d', { company: '' }) }, invites: { 1: I('ann', 'I saw the role at Example Payments'), 2: I('bob', 'Hello') },
+    finds: { a: { at: 1, company: 'Example Payments', people: [{ slug: 'ann', name: 'ANN', title: 'Head of Product', group: 'senior' }, { slug: 'zed', name: 'Zed', title: 'Recruiter', group: 'hr' }] } } };
+  const { groups, others } = Find.companies(s, People.connect(s));
+  assert.deepEqual(groups.map((g) => [g.name, g.jobs.map((j) => j.key)]), [['', ['c']], ['Example Payments', ['a', 'b']], ['', ['d']]]);
+  assert.deepEqual(groups[1].people.map((p) => [p.name, p.title, p.status]), [['Zed', 'Recruiter', 'connect'], ['ANN', 'Head of Product', 'pending']]); assert.deepEqual(others.map((p) => p.name), ['BOB']);
+  const big = { jobs: {}, invites: {} }; for (let i = 0; i < 1500; i++) big.jobs[i] = J('' + i, { company: `Company${i % 900} Labs` }); for (let i = 0; i < 5000; i++) big.invites[i] = { ...I('p' + i, `Saw Company${i % 900} Labs`), key: 'p' + i };
+  const links = People.connect(big), t = Date.now(); assert.equal(Find.companies(big, links).groups.length, 900); assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+});

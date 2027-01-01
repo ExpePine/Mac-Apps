@@ -1,4 +1,4 @@
-JOB TRAIL 2.1
+JOB TRAIL 2.2
 
 One Mac app with its Safari extension inside. Needs macOS 13 or later and Safari 16.4 or later. Intel and Apple silicon.
 
@@ -22,6 +22,13 @@ INSTALL (once)
    Downloads. If macOS later asks about pasting from Safari, allow it, or posts can't be saved by themselves.
 
 
+IF YOU HAVE INVITE TRACKER
+
+Job Trail does its job now. Import the same LinkedIn data file here (Jobs and people > Import from LinkedIn), check
+your invitations are there, then delete Invite Tracker. Anything you typed only in Invite Tracker, such as a company
+name, isn't in LinkedIn's file.
+
+
 EACH TIME YOU QUIT SAFARI
 
 Safari turns unsigned extensions off when it quits, so repeat step 4 (and tick Job Trail again if needed). Leaving
@@ -32,11 +39,12 @@ WHAT HAPPENS BY ITSELF
 
 - Naukri jobs, with reading time (it pauses when you're away) and whether you applied.
 - The full description of each job you open, once its page has been open for a few seconds.
-- With a search key (below): senior managers and HR at the companies you apply to, under People > To connect.
+- With a search key (below): senior managers and HR at the companies you apply to, beside the
+  job under Jobs and people.
 - Whether you reached the same company's LinkedIn page within 24 hours of reading its job.
 - Time on the LinkedIn feed, and a stop at 15 minutes a day. Change it in Settings.
 - Importing LinkedIn's data file once you download it: everyone you invited, your messages and who accepted.
-- Matching those people to your jobs.
+- Putting those people beside your jobs at the same company, in one list: Jobs and people.
 
 WHAT TAKES A CLICK
 

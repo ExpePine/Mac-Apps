@@ -60,6 +60,32 @@
     const today = Object.values(state.finds || {}).filter((f) => !f.reused && Core.dayKey(f.at) === Core.dayKey(now)).length;
     return Object.values(state.jobs || {}).filter((j) => j.status === 'applied' && now - (j.appliedAt || 0) < 14 * Core.DAY && !state.finds?.[j.key] && queries(j).length).slice(0, Math.max(0, max - today));
   }
-  root.Find = { GROUPS, queries, webSearch, people, toConnect, known, due, shortName };
+  /** Naukri and LinkedIn side by side: one entry per company with its jobs and everyone there you could contact or invited.
+      `links` is People.connect(state). People who match no job come back in `others`. */
+  function companies(state, links) {
+    const groups = new Map(), of = new Map(), placed = new Set();
+    for (const job of Object.values(state.jobs || {}).sort((a, b) => b.lastSeen - a.lastSeen)) {
+      const words = companyWords(job.company), key = words.length ? 'c|' + words.join('') : 'j|' + job.key; // an unnamed company can't be shared
+      let g = groups.get(key);
+      if (!g) groups.set(key, g = { key, name: words.length ? job.company : '', jobs: [], people: new Map(), last: 0 });
+      g.jobs.push(job); g.last = Math.max(g.last, job.lastSeen); of.set(job.key, g);
+      for (const { person: p } of links.jobs.get(job.key) || []) {
+        placed.add(p.key); g.last = Math.max(g.last, p.invites[0]?.sentAt || 0);
+        g.people.set(p.key, { key: p.key, slug: p.linkSlug || p.slug, name: p.name, title: '', status: p.invites[0]?.status || 'linked', person: p });
+      }
+    }
+    for (const p of toConnect(state)) for (const job of p.jobs) {
+      const g = of.get(job.key), known = g.people.get('s|' + p.slug);
+      if (known) known.title ||= p.title; else g.people.set('s|' + p.slug, { key: 's|' + p.slug, slug: p.slug, name: p.name, title: p.title, group: p.group, status: 'connect' });
+    }
+    // A title found earlier still helps once you've invited the person.
+    for (const [key, f] of Object.entries(state.finds || {})) for (const p of f.people) { const e = of.get(key)?.people.get('s|' + p.slug); if (e) e.title ||= p.title; }
+    const ORDER = ['connect', 'accepted', 'pending', 'unknown', 'linked', 'withdrawn'];
+    return {
+      groups: [...groups.values()].map((g) => ({ ...g, people: [...g.people.values()].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)) })).sort((a, b) => b.last - a.last),
+      others: links.people.filter((p) => !placed.has(p.key)),
+    };
+  }
+  root.Find = { companies, GROUPS, queries, webSearch, people, toConnect, known, due, shortName };
   if (typeof module !== 'undefined') module.exports = root.Find;
 })(globalThis);

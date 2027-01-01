@@ -1,9 +1,9 @@
 'use strict';
-const app = $('#app'), PAGES = { home: 'Overview', jobs: 'Jobs', people: 'People', chips: 'JD chips', posts: 'Saved posts', focus: 'Feed time', settings: 'Settings' };
+const app = $('#app'), PAGES = { home: 'Overview', jobs: 'Jobs and people', chips: 'JD chips', posts: 'Saved posts', focus: 'Feed time', settings: 'Settings' };
 const EXPORT = 'https://www.linkedin.com/mypreferences/d/download-my-data';
-let S = {}, C = null, mac = null, page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'home', open = null, limit = 200;
-const F = { jobs: { q: '', status: '' }, people: { q: '', status: '' }, chips: { q: '' } };
-let view = 'connect', wide = false; // People: who to contact, or who you invited. Details: a wide panel for reading a JD.
+let S = {}, C = null, mac = null, page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : location.hash === '#people' ? 'jobs' : 'home', open = null, limit = 200;
+const F = { jobs: { q: '', status: '' }, chips: { q: '' } };
+let wide = false; // a wide details panel for reading a JD
 if (Host.app) document.body.classList.add('in-app');
 
 // ---- Small helpers ----
@@ -37,27 +37,32 @@ const go = (p) => { page = p; open = null; wide = false; limit = 200; history.re
 const emptyState = (title, body, ...more) => h('div', { className: 'empty' }, h('h2', {}, title), h('p', { className: 'dim' }, body), more);
 
 // ---- Rows ----
+const nameButton = (key, label, type) => h('button', { 'data-f': key, onclick: (e) => { e.stopPropagation(); show(type, key); } }, label);
+const row = (key, type, ...kids) => h('div', { className: `item ${type}` + (open?.key === key ? ' on' : ''), onclick: () => show(type, key) }, kids);
 function jobRow(j) {
-  const n = C.jobs.get(j.key).length;
-  return h('div', { className: 'item job' + (open?.key === j.key ? ' on' : ''), onclick: () => show('job', j.key) }, mono(j.company || j.site),
-    h('div', { className: 't' }, h('button', { 'data-f': j.key, onclick: (e) => { e.stopPropagation(); show('job', j.key); } }, j.title || 'Untitled job'), h('small', { className: 'cut' }, [j.company, j.location, j.site].filter(Boolean).join(' · '))),
-    h('span', { className: 'num opt', title: plural(j.visits, 'visit') }, Core.duration(j.seconds)), pill(`Status of ${j.title}`, Core.STATUSES, j.status, setJob(j)),
-    h('span', { className: 'dim opt' }, n ? plural(n, 'person', 'people') : ''), h('span', { className: 'dim end' }, when(j.lastSeen)));
+  return row(j.key, 'job', h('div', { className: 't' }, nameButton(j.key, j.title || 'Untitled job', 'job'), h('small', { className: 'cut' }, [j.location, j.site, `read ${Core.duration(j.seconds)}`, when(j.lastSeen)].filter(Boolean).join(' · '))), pill(`Status of ${j.title}`, Core.STATUSES, j.status, setJob(j)));
 }
-function personRow(p) {
+function personRow(p, title) {
   const i = p.invites[0];
-  return h('div', { className: 'item person' + (open?.key === p.key ? ' on' : ''), onclick: () => show('person', p.key) }, mono(p.name, true),
-    h('div', { className: 't' }, h('button', { 'data-f': p.key, onclick: (e) => { e.stopPropagation(); show('person', p.key); } }, p.name), h('small', { className: 'cut' }, p.company || (C.of.get(p.key) || []).map((x) => x.job.company).filter(Boolean)[0] || ' ')),
-    h('span', { className: 'dim cut' }, i?.note ? Core.clean(i.note) : i ? 'No message' : ''), i ? pill(`Status of ${p.name}`, Core.INVITE_STATUSES, i.status, setInvite(p)) : h('span', { className: 'pill' }, 'Not invited'), h('span', { className: 'dim end' }, i ? day(i.sentAt) : ''));
+  return row(p.key, 'person', h('div', { className: 't' }, nameButton(p.key, p.name, 'person'), h('small', { className: 'cut', title: i?.note || null }, [title || p.company, i && `invited ${day(i.sentAt)}`, i && (i.note ? `“${Core.clean(i.note)}”` : 'no message')].filter(Boolean).join(' · '))),
+    i ? pill(`Status of ${p.name}`, Core.INVITE_STATUSES, i.status, setInvite(p)) : h('span', { className: 'pill' }, 'Not invited'));
 }
-function results(list, row, cols, none) {
-  if (!list.length) return emptyState(none, 'Try a different search or filter.');
-  return h('div', {}, cols, h('div', { className: 'list' }, list.slice(0, limit).map(row)), list.length > limit && h('p', { style: 'padding-top:14px' }, h('button', { onclick: () => { limit += 300; draw(); } }, `Show more (${(list.length - limit).toLocaleString()} left)`)));
+const hide = (p) => h('button', { className: 'link quiet small', 'aria-label': `Hide ${p.name}`, onclick: (e) => { e.stopPropagation(); act({ type: 'skip', slug: p.slug, on: true }, () => toast(`${p.name} hidden.`, () => act({ type: 'skip', slug: p.slug, on: false }))); } }, 'Hide');
+const foundRow = (p) => h('div', { className: 'item person found' }, h('div', { className: 't' }, h('b', { className: 'cut' }, link(Core.profileUrl(p.slug), p.name)), h('small', { className: 'cut', title: p.title }, p.title)), h('span', { className: 'row' }, hide(p), h('span', { className: 'pill connect' }, 'To connect')));
+/** One company: its jobs on the left, its people on the right. */
+function companyBlock(g) {
+  const more = g.people.length - 6, all = grown.has(g.key), j = g.jobs[0];
+  return h('section', { className: 'company' }, h('header', {}, mono(g.name || j.site), h('h2', {}, g.name || 'Company not named'), g.jobs.some((x) => x.linkedin) && h('span', { className: 'ok small' }, 'LinkedIn page visited')),
+    h('div', { className: 'pair' }, h('div', {}, g.jobs.map(jobRow)),
+      h('div', {}, g.people.slice(0, all ? undefined : 6).map((p) => (p.person ? personRow(p.person, p.title) : foundRow(p))), more > 0 && !all && h('button', { className: 'link more', onclick: () => { grown.add(g.key); body(); } }, `${more} more`),
+        !g.people.length && nobody(j))));
 }
-function tools(kind, placeholder, opts, counts) {
-  const f = F[kind];
-  return h('div', { className: 'tools' }, h('input', { type: 'search', placeholder, value: f.q, 'aria-label': placeholder, 'data-f': 'search', oninput: (e) => { f.q = e.target.value; limit = 200; body(); } }),
-    seg('Show', [['', 'All'], ...opts].map(([v, t]) => [v, `${t} ${counts(v).toLocaleString()}`]), f.status, (v) => { f.status = v; limit = 200; draw(); }));
+const grown = new Set(); // companies whose whole list of people is showing
+function nobody(j) {
+  if (!Find.queries(j).length) return h('p', { className: 'dim none' }, 'Add the company’s name to find people there.');
+  if (!canSearch()) return h('div', { className: 'none' }, h('p', { className: 'dim' }, 'Nobody yet.'), webLinks(j));
+  if (S.finds?.[j.key]) return h('p', { className: 'dim none' }, 'Nobody left to contact.');
+  return h('div', { className: 'none' }, h('button', { disabled: searching.has(j.key), onclick: () => findPeople(j).catch((e) => toast(e.message)) }, searching.has(j.key) ? 'Searching…' : 'Find people'));
 }
 let body = () => {}; // redraws only the list, so typing in the search box is never interrupted
 function withList(make) { const box = h('div'); body = () => box.replaceChildren(make()); body(); return box; }
@@ -80,18 +85,34 @@ const Views = {
         h('section', {}, h('h2', {}, 'Applied, nobody contacted'), contact.length ? h('div', { className: 'list' }, contact.map((j) => brief(j, j.company ? link(companySearch(j.company), 'Find people') : ''))) : h('p', { className: 'dim' }, 'Jobs you apply to without inviting anyone at the company will show here.')))];
   },
   jobs() {
-    const all = Object.values(S.jobs || {}).sort((a, b) => b.lastSeen - a.lastSeen), f = F.jobs;
-    const found = () => { const q = f.q.toLowerCase(); return q ? all.filter((j) => `${j.title} ${j.company} ${j.location} ${j.site} ${j.note || ''} ${S.jds?.[j.key]?.text || ''}`.toLowerCase().includes(q)) : all; };
-    const list = () => found().filter((j) => !f.status || j.status === f.status);
-    const head = h('div', { className: 'head' }, h('h1', {}, 'Jobs'), all.length > 0 && h('button', { onclick: () => save('job-trail-jobs.csv', Core.csv(list()), 'text/csv') }, 'Export'));
-    if (!all.length) return [head, emptyState('No jobs yet', 'Open a job on Naukri in Safari and it appears here, with the time you spend on it. To track another site, open one of its jobs and click Job Trail in Safari’s toolbar.')];
-    return [head, tools('jobs', 'Search jobs and descriptions', [['seen', 'Not applied'], ['company_site', 'Company site'], ['applied', 'Applied']], (v) => all.filter((j) => !v || j.status === v).length),
-      withList(() => results(list(), jobRow, h('div', { className: 'cols job' }, h('span'), h('span', {}, 'Job'), h('span', { className: 'opt' }, 'Time'), h('span', {}, 'Status'), h('span', { className: 'opt' }, 'People'), h('span', { className: 'end' }, 'Last read')), 'No jobs match'))];
-  },
-  people() {
-    const found = Find.toConnect(S), now = view === 'connect' && (found.length || !C.people.length) ? 'connect' : 'invited';
-    const tabs = seg('People', [['connect', `To connect ${found.length.toLocaleString()}`], ['invited', `Invited ${C.people.length.toLocaleString()}`]], now, (v) => { view = v; open = null; draw(); });
-    return now === 'connect' ? connectPage(found, tabs) : Views.invited(tabs);
+    const { groups, others } = Find.companies(S, C), f = F.jobs, jobs = Object.values(S.jobs || {}), sent = Object.values(S.invites || {}).filter((i) => i.status !== 'withdrawn'), yes = sent.filter((i) => i.status === 'accepted').length, known = sent.filter((i) => i.status !== 'unknown').length;
+    const head = h('div', { className: 'head' }, h('h1', {}, 'Jobs and people'), groups.length + others.length > 0 && h('button', { onclick: () => save('job-trail.csv', everything(pick()), 'text/csv') }, 'Export'), h('button', { onclick: pickFile }, 'Import from LinkedIn'));
+    if (!groups.length && !others.length) return [head, emptyState('Nothing here yet', 'Open a job on Naukri in Safari and it appears here with its description, the time you spend on it, and the people to contact at that company. Import LinkedIn’s data file to add everyone you’ve invited.', link(EXPORT, 'Ask LinkedIn for your data'))];
+    // Each filter is about jobs or about people. A company shows when anything in it matches.
+    const isJob = { open: (j) => j.status !== 'applied', applied: (j) => j.status === 'applied' }, label = { '': 'All', open: 'Not applied', applied: 'Applied', connect: 'To connect', pending: 'Pending', accepted: 'Accepted' };
+    const count = (v) => (!v ? null : isJob[v] ? jobs.filter(isJob[v]).length : v === 'connect' ? Find.toConnect(S).length : C.people.filter((p) => pstatus(p) === v).length);
+    const has = (q, ...t) => t.join(' ').toLowerCase().includes(q), notes = (p) => p.invites.map((i) => i.note).join(' ');
+    const pick = () => {
+      const q = f.q.trim().toLowerCase(), v = f.status;
+      return {
+        groups: groups.filter((g) => (!v || (isJob[v] ? g.jobs.some(isJob[v]) : g.people.some((p) => p.status === v))) && (!q || has(q, g.name) || g.jobs.some((j) => has(q, j.title, j.location, j.site, j.note, S.jds?.[j.key]?.text)) || g.people.some((p) => has(q, p.name, p.title, p.person ? notes(p.person) : '')))),
+        others: isJob[v] || v === 'connect' ? [] : others.filter((p) => (!v || pstatus(p) === v) && (!q || has(q, p.name, p.company, notes(p)))),
+      };
+    };
+    const list = () => {
+      const r = pick(), half = Math.ceil(limit / 4), left = Math.max(0, r.groups.length - half) + Math.max(0, r.others.length - limit);
+      if (!r.groups.length && !r.others.length) return emptyState('Nothing matches', 'Try a different search or filter.');
+      return h('div', {}, r.groups.length > 0 && h('div', { className: 'pair cols' }, h('span', {}, 'Jobs'), h('span', {}, 'People on LinkedIn')), r.groups.slice(0, half).map(companyBlock),
+        r.others.length > 0 && h('section', { className: 'company' }, h('header', {}, h('h2', {}, groups.length ? 'Invited, not matched to a job' : 'People you’ve invited')), h('div', { className: 'pair even' }, r.others.slice(0, limit).map((p) => personRow(p)))),
+        left > 0 && h('p', { style: 'padding-top:14px' }, h('button', { onclick: () => { limit += 300; body(); } }, `Show more (${left.toLocaleString()} left)`)));
+    };
+    const stale = S.lastImport && Date.now() - S.lastImport.at > 7 * Core.DAY && h('div', { className: 'note' }, h('div', {}, h('b', {}, `Invitations are up to date as of ${day(S.lastImport.at)}`), h('p', {}, 'For newer ones and who accepted, ask LinkedIn for a fresh file.')), link(EXPORT, 'Ask LinkedIn'));
+    const gap = S.lastImport && !S.lastImport.connections && h('div', { className: 'note warn' }, h('div', {}, 'LinkedIn’s file had no Connections.csv, so Job Trail can’t tell who accepted. Import the full archive when LinkedIn sends it.'));
+    const need = Host.app && !canSearch() && jobs.length > 0 && h('div', { className: 'note' }, h('div', {}, h('b', {}, 'Let Job Trail find people by itself'), h('p', {}, 'For each job you apply to, it looks up senior managers and HR in Google results. It needs a key from a search service.')), h('button', { className: 'primary', onclick: () => go('settings') }, 'Add a key'));
+    return [head, gap || need || stale, h('div', { className: 'stats' }, [[jobs.length, 'jobs read'], [count('applied'), 'applied'], [sent.length, 'people invited'], [known ? yes : '–', known ? `accepted (${Math.round((yes / known) * 100)}%)` : 'accepted']].map(([v, l]) => h('div', {}, h('b', {}, v.toLocaleString()), l))),
+      h('div', { className: 'tools' }, h('input', { type: 'search', placeholder: 'Search jobs, people, messages', value: f.q, 'aria-label': 'Search', 'data-f': 'search', oninput: (e) => { f.q = e.target.value; limit = 200; body(); } }),
+        seg('Show', Object.keys(label).map((v) => [v, v ? `${label[v]} ${count(v).toLocaleString()}` : label[v]]), f.status, (v) => { f.status = v; limit = 200; draw(); })),
+      withList(list)];
   },
   chips() {
     const chips = S.chips || [], box = h('textarea', { rows: 2, placeholder: 'Type or paste a part of a JD', 'aria-label': 'New chip', 'data-f': 'chip' });
@@ -103,17 +124,6 @@ const Views = {
       h('span', { className: 'row' }, h('button', { className: 'link', onclick: () => copy(c.text, 'Copied.') }, 'Copy'), h('button', { className: 'link quiet', onclick: () => act({ type: 'removeChip', id: c.id }, () => toast('Chip removed.', () => act({ type: 'putBack', chip: c, at: chips.indexOf(c) }))) }, 'Remove'))));
     return [head, form, chips.length > 5 && h('div', { className: 'tools' }, h('input', { type: 'search', placeholder: 'Search chips', 'aria-label': 'Search chips', value: F.chips.q, 'data-f': 'search', oninput: (e) => { F.chips.q = e.target.value; body(); } })),
       withList(() => { const l = shownChips(); return l.length ? h('div', { className: 'chips' }, l.map(card)) : emptyState('No chips match', 'Try a different search.'); })];
-  },
-  invited(tabs) {
-    const all = C.people, f = F.people, sent = Object.values(S.invites || {}).filter((i) => i.status !== 'withdrawn'), yes = sent.filter((i) => i.status === 'accepted').length, known = sent.filter((i) => i.status !== 'unknown').length;
-    const list = () => { const q = f.q.toLowerCase(); return all.filter((p) => (!f.status || pstatus(p) === f.status) && (!q || `${p.name} ${p.company} ${p.invites.map((i) => i.note).join(' ')}`.toLowerCase().includes(q))); };
-    const head = h('div', { className: 'head' }, h('h1', {}, 'People'), all.length > 0 && h('button', { onclick: () => save('job-trail-invitations.csv', Core.invitesCsv(list().flatMap((p) => p.invites)), 'text/csv') }, 'Export'), h('button', { onclick: pickFile }, 'Import from LinkedIn'));
-    const stale = S.lastImport && Date.now() - S.lastImport.at > 7 * Core.DAY && h('div', { className: 'note' }, h('div', {}, h('b', {}, `Up to date as of ${day(S.lastImport.at)}`), h('p', {}, 'For newer invitations and acceptances, ask LinkedIn for a fresh file.')), link(EXPORT, 'Ask LinkedIn'));
-    const gap = S.lastImport && !S.lastImport.connections && h('div', { className: 'note warn' }, h('div', {}, 'LinkedIn’s file had no Connections.csv, so Job Trail can’t tell who accepted. Import the full archive when LinkedIn sends it.'));
-    if (!all.length) return [head, tabs, emptyState('Nobody here yet', 'Bring in the invitations you’ve sent from LinkedIn’s data file. LinkedIn takes a while to prepare it, so ask for it now.', link(EXPORT, 'Ask LinkedIn for your data'))];
-    return [head, tabs, gap || stale, h('div', { className: 'stats' }, [[sent.length.toLocaleString(), 'invitations sent'], [known ? yes.toLocaleString() : '–', 'accepted'], [known ? Math.round((yes / known) * 100) + '%' : '–', 'acceptance rate'], [sent.filter((i) => i.sentAt > Date.now() - 7 * Core.DAY).length, 'sent in the last 7 days']].map(([v, l]) => h('div', {}, h('b', {}, String(v)), l))),
-      tools('people', 'Search names, companies or messages', [['pending', 'Pending'], ['accepted', 'Accepted'], ['withdrawn', 'Withdrawn']], (v) => all.filter((p) => !v || pstatus(p) === v).length),
-      withList(() => results(list(), personRow, h('div', { className: 'cols person' }, h('span'), h('span', {}, 'Person'), h('span', {}, 'Your message'), h('span', {}, 'Status'), h('span', { className: 'end' }, 'Sent')), 'Nobody matches'))];
   },
   posts() {
     const posts = S.posts || [], url = h('input', { type: 'search', placeholder: 'Paste a LinkedIn post link', 'aria-label': 'LinkedIn post link', 'data-f': 'post' });
@@ -208,22 +218,19 @@ async function findDue() {
   finding = true;
   try { for (let j; (j = Find.due(S, Date.now())[0]) && !findFailed;) await findPeople(j, true); } catch (e) { findFailed = true; toast(`People search: ${e.message}`); } finally { finding = false; }
 }
-function foundRow(p, withJob) {
-  return h('div', { className: 'mini found' }, h('div', {}, h('b', {}, link(Core.profileUrl(p.slug), p.name)), h('small', {}, p.title), withJob && h('small', {}, 'For ', p.jobs.slice(0, 2).flatMap((j, i) => [i ? ', ' : '', h('button', { className: 'link', onclick: () => show('job', j.key) }, j.title || 'Untitled job')]), p.jobs.length > 2 ? ` and ${p.jobs.length - 2} more` : '', ` · ${p.company}`)),
-    h('button', { className: 'link quiet', 'aria-label': `Hide ${p.name}`, onclick: () => act({ type: 'skip', slug: p.slug, on: true }, () => toast(`${p.name} hidden.`, () => act({ type: 'skip', slug: p.slug, on: false }))) }, 'Hide'));
-}
 const webLinks = (j) => h('div', { className: 'row' }, Find.queries(j).map((q, i) => link(Find.webSearch(q), i ? 'Search Google for HR' : 'Search Google for senior managers')));
-function connectPage(found, tabs) {
-  const head = h('div', { className: 'head' }, h('h1', {}, 'People'), found.length > 0 && h('button', { onclick: () => save('job-trail-to-connect.csv', Core.table([['Name', 'Title', 'Company', 'Group', 'For job', 'Profile'], ...found.map((p) => [p.name, p.title, p.company, Find.GROUPS[p.group], p.jobs[0].title, Core.profileUrl(p.slug)])]), 'text/csv') }, 'Export'));
-  const need = Host.app && !canSearch() && h('div', { className: 'note' }, h('div', {}, h('b', {}, 'Let Job Trail find people by itself'), h('p', {}, 'For each job you apply to, it looks up senior managers and HR in Google results. It needs a key from a search service.')), h('button', { className: 'primary', onclick: () => go('settings') }, 'Add a key'));
-  if (!found.length) return [head, tabs, need, emptyState('Nobody to contact yet', canSearch() ? 'Apply to a job, or open one and choose Find people.' : 'Open a job to search for its senior managers and HR.')];
-  return [head, tabs, need, h('p', { className: 'dim small' }, 'From search results, which can be out of date. Check that they still work there. People you invite move to Invited.'), h('div', { className: 'split' }, Object.entries(Find.GROUPS).map(([g, t]) => { const l = found.filter((p) => p.group === g); return h('section', {}, h('h2', {}, `${t} ${l.length}`), l.length ? h('div', { className: 'list' }, l.slice(0, limit).map((p) => foundRow(p, true))) : h('p', { className: 'dim' }, 'Nobody found yet.')); }))];
+/** What's on screen as one table: a line for every job and every person. */
+function everything({ groups, others }) {
+  const date = (t) => (t ? new Date(t).toISOString() : ''), status = { connect: 'To connect', linked: 'Not invited', ...Core.INVITE_STATUSES };
+  const job = (j) => ['Job', j.company, j.title, '', Core.STATUSES[j.status], Math.round(j.seconds), date(j.lastSeen), '', j.url];
+  const who = (company, p) => ['Person', company, p.name, p.title, status[p.status], '', date(p.person?.invites[0]?.sentAt), p.person?.invites[0]?.note || '', p.slug ? Core.profileUrl(p.slug) : ''];
+  return Core.table([['Type', 'Company', 'Name', 'Role', 'Status', 'Seconds read', 'Last read or invited', 'Your message', 'Link'], ...groups.flatMap((g) => [...g.jobs.map(job), ...g.people.map((p) => who(g.name, p))]), ...others.map((p) => who(p.company, { name: p.name, title: '', status: pstatus(p) || 'linked', slug: p.slug, person: p }))]);
 }
 function connectSection(j) {
   const find = S.finds?.[j.key], list = Find.toConnect({ ...S, jobs: { [j.key]: j } }), busy = searching.has(j.key);
   const run = (label) => h('button', { disabled: busy, onclick: () => findPeople(j).catch((e) => toast(e.message)) }, busy ? 'Searching…' : label);
   return h('section', {}, h('h3', {}, 'People to connect with'),
-    Object.entries(Find.GROUPS).map(([g, t]) => { const l = list.filter((p) => p.group === g); return l.length > 0 && [h('small', {}, t), l.map((p) => foundRow(p, false))]; }),
+    Object.entries(Find.GROUPS).map(([g, t]) => { const l = list.filter((p) => p.group === g); return l.length > 0 && [h('small', {}, t), l.map(foundRow)]; }),
     find && !list.length && h('p', { className: 'dim' }, find.people.length ? 'You’ve invited or hidden everyone found.' : 'The search found nobody at this company.'),
     !Find.queries(j).length ? h('p', { className: 'dim' }, 'Add the company’s name to search.') : canSearch() ? !find && h('div', {}, run('Find people')) : webLinks(j));
 }
@@ -304,7 +311,7 @@ async function take(files) {
     const slugs = new Set(), names = new Set();
     for (const i of [...Object.values(S.invites || {}), ...data.invitations]) { if (i.slug) slugs.add(i.slug); names.add(Core.normName(i.name)); }
     data.connections = data.connections.filter((c) => slugs.has(c.slug) || names.has(Core.normName(c.name)));
-    const r = await tell({ type: 'import', data }); await load(); page = 'people'; draw();
+    const r = await tell({ type: 'import', data }); await load(); page = 'jobs'; draw();
     toast(r.hadInvitations ? `${plural(r.added, 'new invitation')}, ${plural(r.accepted, 'new acceptance')}.` : `${plural(r.accepted, 'new acceptance')}. That file had no invitations in it.`);
     return true;
   } catch (e) { toast(e.message); }
@@ -325,7 +332,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !$('#dial
 // ---- Drawing ----
 function draw() {
   const focus = document.activeElement?.dataset?.f, caret = document.activeElement?.selectionStart, sy = scrollY, dy = $('#drawer').scrollTop;
-  const counts = { jobs: Object.keys(S.jobs || {}).length, people: Find.toConnect(S).length + C.people.length, chips: S.chips?.length, posts: S.posts?.length };
+  const counts = { jobs: Object.keys(S.jobs || {}).length, chips: S.chips?.length, posts: S.posts?.length };
   $('#nav').replaceChildren(...Object.entries(PAGES).map(([k, t]) => h('button', { 'aria-current': k === page ? 'page' : null, 'data-f': 'nav-' + k, onclick: () => go(k) }, icon(k), h('span', {}, t), h('span', {}, counts[k] ? counts[k].toLocaleString() : ''))));
   const f = Core.feedStatus(S, Date.now());
   $('#meter').replaceChildren(h('div', {}, h('span', { className: 'dim' }, 'Feed today'), h('span', { className: 'num' }, f.on ? `${Math.floor(f.used / 60)} / ${Math.round(f.allowed / 60)} min` : Core.duration(f.used))), ...(f.on ? [h('div', { className: 'meter' }, h('i', { style: `width:${Math.min(100, (f.used / f.allowed) * 100)}%` }))] : []));
