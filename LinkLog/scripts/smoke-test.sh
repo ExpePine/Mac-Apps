@@ -11,6 +11,14 @@ open -n "$PWD/dist/LinkLog.app"
 for _ in $(seq 1 30); do [ -d "$ROOT/Screenshots" ] && break; sleep 1; done
 [ -d "$ROOT/Screenshots" ] || { echo "error: the app did not create its folder"; exit 1; }
 
+# macOS must list the Safari extension once the app has run.
+for _ in $(seq 1 15); do
+  FOUND="$(pluginkit -mA -p com.apple.Safari.web-extension)"
+  [[ "$FOUND" == *com.rajmishra.LinkLog.Extension* ]] && break
+  sleep 1
+done
+[[ "$FOUND" == *com.rajmishra.LinkLog.Extension* ]] || { echo "error: the Safari extension was not registered"; exit 1; }
+
 ID="11111111-2222-3333-4444-555555555555"
 mkdir -p "$ROOT/Inbox"
 cp Tests/sample-feed.png "$ROOT/Inbox/$ID.png"
