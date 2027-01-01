@@ -85,14 +85,14 @@ struct TimeBackView: View {
         // the sequence found
         let seq = r.sequence
         VStack(alignment: .leading, spacing: 3) {
-            Text("Sequence (order they became true before \(r.days.last ?? "")):").font(.headline)
+            Text("In your order, up to \(r.days.last ?? ""): step \(seq.count) of \(r.conds.count) reached").font(.headline)
             ForEach(Array(seq.enumerated()), id: \.offset) { i, s in
                 let shown = play > s.day
-                Text("\(i + 1). \(r.conds[s.cond])  —  \(r.days[s.day])" + (s.day == 0 ? " (already true when the window starts)" : "") + (i > 0 ? "  · +\(s.day - seq[i - 1].day) days" : ""))
+                Text("\(i + 1). \(r.conds[s.cond])  —  \(r.days[s.day])" + (i > 0 ? "  · +\(s.day - seq[i - 1].day) days" : ""))
                     .font(.callout.monospaced()).opacity(shown ? 1 : 0.25)
             }
             let never = r.conds.indices.filter { ci in !seq.contains { $0.cond == ci } }
-            if !never.isEmpty { Text("Not true on the end day: " + never.map { r.conds[$0] }.joined(separator: ", ")).font(.caption).foregroundStyle(.orange) }
+            if !never.isEmpty { Text("Not reached in order: " + never.map { r.conds[$0] }.joined(separator: " → ")).font(.caption).foregroundStyle(.orange) }
         }
         if showChart, !symbol.isEmpty {
             // the delivery chart grows day by day with the animation; orange arrows = the day each became true
@@ -178,9 +178,8 @@ enum TimeBack {
         let days: [String]
         let truth: [[Bool?]]            // condition × day (nil = couldn't be worked out that day)
         let became: [Int?]              // the day index each became true for its final run up to the end day
-        var sequence: [(cond: Int, day: Int)] {
-            became.enumerated().compactMap { i, d in d.map { (i, $0) } }.sorted { ($0.day, $0.cond) < ($1.day, $1.cond) }
-        }
+        /// The steps reached, in your order.
+        var sequence: [(cond: Int, day: Int)] { became.enumerated().compactMap { i, d in d.map { (i, $0) } } }
     }
 
     /// Each condition on each of the stock's last `lookback` NSE days up to `end`: that day's saved sheet (sheet
@@ -237,12 +236,23 @@ enum TimeBack {
         let truth: [[Bool?]] = await Task.detached(priority: .userInitiated) {
             forms.map { f in tabs.map { t in t.flatMap { FormulaDaysCenter.evaluate(f, table: $0, label: label) }.map { !$0.isEmpty } } }
         }.value
-        // became true: start of the run of true days that reaches the end day
-        let became: [Int?] = truth.map { row in
-            guard row.last == true else { return nil }
-            var i = row.count - 1
-            while i > 0, row[i - 1] == true { i -= 1 }
-            return i
+        // your list, in your order: condition 1 true on a day, then 2 on that day or later, then 3 …
+        // reach[k][d] = the latest day ≤ d on which step k was reached in order
+        let n = truth.count, D = days.count
+        var reach = [[Int?]](repeating: [Int?](repeating: nil, count: D), count: n)
+        for d in 0..<D {
+            for k in 0..<n {
+                var now = d > 0 ? reach[k][d - 1] : nil
+                if truth[k][d] == true && (k == 0 || reach[k - 1][d] != nil) { now = d }
+                reach[k][d] = now
+            }
+        }
+        // the chain that got furthest by the end day, traced back: each step on the latest day before the next one
+        var became = [Int?](repeating: nil, count: n)
+        if D > 0, let top = (0..<n).last(where: { reach[$0][D - 1] != nil }) {
+            became[top] = reach[top][D - 1]
+            var k = top - 1
+            while k >= 0, let next = became[k + 1] { became[k] = reach[k][next]; k -= 1 }
         }
         return .success(Result(conds: conds, days: days, truth: truth, became: became))
     }
