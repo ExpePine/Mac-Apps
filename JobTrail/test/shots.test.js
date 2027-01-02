@@ -62,3 +62,34 @@ test('only your own posts take responses, and 1,000 screenshots stay quick', () 
   s.shots = {}; for (let i = 0; i < 1000; i++) s.shots[i] = { id: '' + i, at: i, kind: 'connections', entries: Array.from({ length: 8 }, (_, n) => ({ name: `Person ${i} ${n}`, headline: `Lead at Company${i % 300}`, relation: 'connected' })), topics: [], text: '' };
   const t = Date.now(); assert.equal(People.connect(s).people.length, 8000); assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
 });
+// The "Add a note" box, the sent list and the chat after a request. Made-up layouts, in LinkedIn's usual order.
+const BOX = [L('Ana Example', 0.1, 0.30, 0.03), L('Head of Testing at Sample Ltd', 0.1, 0.34), L('Add a note to your invitation', 0.35, 0.20, 0.02), L('Personalize your invitation to Bo Sample by adding a note. LinkedIn', 0.35, 0.24), L('members are more likely to accept invitations that include a note.', 0.35, 0.26), L('Hi Bo, I applied for the PM role at Zeta', 0.36, 0.31), L('and would value a short chat.', 0.36, 0.33), L('70/300', 0.62, 0.42), L('Cancel', 0.5, 0.47), L('Send', 0.6, 0.47), L('About', 0.35, 0.6)];
+const NOTE = 'Hi Bo, I applied for the PM role at Zeta\nand would value a short chat.';
+test('the message sent with an invitation is kept with the person and their job', () => {
+  for (const [url, kind] of [['https://www.linkedin.com/search/results/people/', 'connections'], [undefined, 'connections'], ['https://www.linkedin.com/in/bo-sample/', 'profile']]) {
+    const s = { jobs: { z: { key: 'z', title: 'PM', company: 'Zeta', lastSeen: NOW, seconds: 90, visits: 1, status: 'seen' } } }, x = shot('n', url, BOX, { title: url?.includes('/in/') ? 'Bo Sample | LinkedIn' : '' });
+    if (url?.includes('/in/')) assert.equal(x.kind, kind); assert.deepEqual([x.entries.length, x.entries[0].name, x.entries[0].relation, x.entries[0].talk[0].text], [1, 'Bo Sample', 'requested', NOTE]);
+    Actions.act(s, { type: 'shot', shot: x }, NOW); const [i] = Object.values(s.invites), c = People.connect(s); assert.deepEqual([i.name, i.note, i.status, i.sentAt, i.confirmed], ['Bo Sample', NOTE, 'pending', NOW, false]);
+    assert.equal(c.people.length, 1); assert.equal(c.jobs.get('z')[0].person.name, 'Bo Sample'); assert.equal(Shots.nextStep(c.people[0], NOW, true).text, 'Check whether they accepted');
+    Actions.act(s, { type: 'shotRead', id: 'n', by: 'mac', reading: x }, NOW); assert.equal(Object.keys(s.invites).length, 1);
+    People.importHistory(s, { invitations: [{ direction: 'OUTGOING', name: 'Bo Sample', slug: 'bo-sample', sentAt: '2026-12-30T09:58', message: NOTE }], connections: [], hadConnections: false }, NOW); assert.equal(Object.keys(s.invites).length, 1);
+    Actions.act(s, { type: 'removeShot', id: 'n' }, NOW); assert.equal(Object.keys(s.invites).length, 1);
+  }
+  const plain = shot('e', 'https://www.linkedin.com/in/bo-sample/', BOX.filter((l) => !/^(Hi Bo|and would)/.test(l[0])), { title: 'Bo Sample | LinkedIn' }); assert.equal(plain.entries[0].talk, undefined);
+  const s = {}; Actions.act(s, { type: 'shot', shot: shot('q', undefined, BOX.map((l) => (/Personalize|members are/.test(l[0]) ? [' ', ...l.slice(1)] : l))) }, NOW); assert.equal(s.invites, undefined); // no name in view
+  Actions.act(s, { type: 'shotEdit', id: 'q', at: 0, set: { name: 'Bo Sample' } }, NOW); assert.equal(Object.values(s.invites)[0].note, NOTE);
+  Actions.act(s, { type: 'removeShot', id: 'q' }, NOW); assert.deepEqual(s.invites, {});
+});
+test('notes in the sent list, without mixing up people', () => {
+  const sent = [L('Ana Example', 0.25, 0.20), L('Head of Testing at Sample Ltd', 0.25, 0.22), L('Sent today', 0.25, 0.24), L('Withdraw', 0.7, 0.22), L('Hi Ana, thanks for the talk', 0.25, 0.27), L('on testing. Could we speak? ...see more', 0.25, 0.29), L('Cy Other', 0.25, 0.36), L('Engineer', 0.25, 0.38), L('Sent 2 weeks ago', 0.25, 0.40), L('Bo Sample', 0.25, 0.47), L('Lead at Zeta', 0.25, 0.49), L('Sent 3 weeks ago', 0.25, 0.51), L('Hello Bo', 0.25, 0.54), L('About', 0.25, 0.7)];
+  const x = shot('l', 'https://www.linkedin.com/mynetwork/invitation-manager/sent/', sent); assert.deepEqual(x.entries.map((e) => [e.name, e.headline, e.talk?.[0].text]), [['Ana Example', 'Head of Testing at Sample Ltd', 'Hi Ana, thanks for the talk\non testing. Could we speak?'], ['Cy Other', 'Engineer', undefined], ['Bo Sample', 'Lead at Zeta', 'Hello Bo']]);
+  const s = {}; Actions.act(s, { type: 'shot', shot: x }, NOW); assert.deepEqual(Object.values(s.invites).map((i) => [i.name, i.note, i.confirmed, Math.round((NOW - i.sentAt) / D)]), [['Ana Example', 'Hi Ana, thanks for the talk\non testing. Could we speak?', true, 0], ['Bo Sample', 'Hello Bo', true, 21]]);
+  People.importHistory(s, { invitations: [{ direction: 'OUTGOING', name: 'Bo Sample', slug: 'bo', sentAt: '2026-12-05T09:58', message: 'Hello Bo' }], connections: [], hadConnections: false }, NOW); assert.equal(Object.keys(s.invites).length, 2);
+});
+test('a chat where only you have written, on its own or over a profile', () => {
+  const chat = [L('Ana Example', 0.42, 0.10), L('Active now', 0.42, 0.12), L('TODAY', 0.5, 0.2), L('Me Myself • 10:12 AM', 0.42, 0.24), L('Hi Ana, I applied for the role.', 0.42, 0.27), L('Write a message…', 0.42, 0.8)];
+  for (const settings of [{}, { myName: 'Me Myself' }]) { const x = shot('m', 'https://www.linkedin.com/messaging/thread/1/', chat, { settings }); assert.deepEqual(x.entries.map((e) => [e.name, e.talk]), [['Ana Example', [{ me: true, text: 'Hi Ana, I applied for the role.', when: 'TODAY 10:12 AM' }]]]); }
+  const over = [L('Ana Example', 0.1, 0.30, 0.03), L('Head of Testing at Sample Ltd', 0.1, 0.34), ...chat.map((l) => [l[0], l[1] + 0.25, ...l.slice(2)])], s = {};
+  Actions.act(s, { type: 'shot', shot: shot('p', 'https://www.linkedin.com/in/ana-example/', over, { title: 'Ana Example | LinkedIn' }) }, NOW); const [p] = People.connect(s).people; assert.deepEqual([p.headline, p.seen.messaged, p.seen.talk[0].text], ['Head of Testing at Sample Ltd', true, 'Hi Ana, I applied for the role.']);
+  assert.equal(s.invites, undefined);
+});

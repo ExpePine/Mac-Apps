@@ -27,6 +27,7 @@ const host = (msg) => {
   if (msg.type === 'status') return mac;
   if (msg.type === 'key') { if (msg.name === 'groq') mac.groqKey = !!msg.key; else mac.search = msg.key ? msg.name : null; return true; }
   if (msg.type === 'search') { log.push(msg); return [{ title: 'Nina V - Head of Product - Acme | LinkedIn', url: 'https://in.linkedin.com/in/nina-v', snippet: '' }, { title: 'Lena Q - Recruiter - Acme', url: 'https://www.linkedin.com/in/lena-q', snippet: '' }, { title: 'Nobody - CEO - Elsewhere', url: 'https://www.linkedin.com/in/nobody', snippet: '' }]; }
+  if (msg.type === 'readShot') log.push(msg);
   if (msg.type === 'shot' || msg.type === 'readShot') return { ...(msg.type === 'shot' && { id: 'drop' + log.length, at: Date.now() }), file: 'd.png', width: 1440, height: 900, lines: LIST };
   if (msg.type === 'picture') return PIC;
   if (msg.type === 'groq') { log.push(msg); return groqReply(msg); }
@@ -75,6 +76,14 @@ try {
   await sw.evaluate(() => sync(true)); await until(async () => Object.keys((await get()).shots || {}).length === 6, 'Safari has them too');
   await a.evaluate(() => { location.hash = 'shots'; }); await a.click('text=All 6'); await a.click('.item.shot >> nth=0 >> button'); await a.click('#drawer >> text=Remove'); await a.click('dialog .primary'); await until(() => log.some((x) => x.type === 'removePicture'), 'removing one deletes its picture');
   await a.setViewportSize({ width: 720, height: 700 }); for (const v of ['todo', 'shots', 'key', 'settings']) { await at(v, 'narrow-' + v); ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), v + ' fits a narrow window'); } await a.setViewportSize({ width: 1200, height: 800 });
+  // the message sent with an invitation
+  const BOX = [W('Add a note to your invitation', 0.35, 0.20), W('Personalize your invitation to Noor K by adding a note. LinkedIn', 0.35, 0.24), W('members are more likely to accept invitations that include a note.', 0.35, 0.26), W('Hi Noor, I applied at Zeta and would value a short chat.', 0.36, 0.31), W('56/300', 0.62, 0.42), W('Send', 0.6, 0.47)];
+  await cap({ id: 'n1', url: 'https://www.linkedin.com/search/results/people/', lines: BOX, at: Date.now() }); await until(() => a.evaluate(() => Object.values(S.invites || {}).some((i) => i.name === 'Noor K' && i.note.includes('short chat'))), 'the message sent with an invitation is kept');
+  await a.setViewportSize({ width: 1180, height: 800 }); await a.evaluate(() => { const p = C.people.find((x) => x.name === 'Noor K'); show('person', p.key); }); await a.waitForSelector('#drawer h2'); ok((await a.inputValue('[aria-label="Message sent with the invitation"]')).includes('short chat'), 'and shown with the person'); await a.waitForTimeout(400); await a.screenshot({ path: '/tmp/s-app-note.png' }); await a.keyboard.press('Escape');
+  // one from an older version is read again by itself
+  const oldRead = log.filter((x) => x.type === 'readShot').length; LIST.splice(0, LIST.length, ...BOX.map((l) => (l[0].startsWith('Personalize') ? ['Personalize your invitation to Ivo P by adding a note. LinkedIn', ...l.slice(1)] : l)));
+  await a.evaluate(async () => { const { v, ...x } = S.shots.n1; await tell({ type: 'shot', shot: { ...x, id: 'old1', file: 'd.png', entries: [], kind: 'other' } }); }); await a.reload(); await a.waitForFunction(() => Object.values(S?.invites || {}).some((i) => i.name === 'Ivo P')); ok(log.filter((x) => x.type === 'readShot').length > oldRead, 'older screenshots are read again by themselves');
+  const settled = log.filter((x) => x.type === 'readShot').length; await a.reload(); await a.waitForTimeout(900); ok(log.filter((x) => x.type === 'readShot').length === settled, 'only once');
   mac.clip = false; mac.safari = false; await a.evaluate(() => { location.hash = 'home'; }); await a.reload(); await a.waitForSelector('text=isn’t running in Safari'); await a.screenshot({ path: '/tmp/s-app-off.png' });
   disk.state = {}; disk.ops = []; await a.reload(); await a.waitForSelector('text=Allow Job Trail'); await a.screenshot({ path: '/tmp/s-app-first.png' }); mac.safari = true; await a.reload(); await a.click('.steps >> text=Turn on'); await until(() => mac.clip && mac.downloads, 'one click turns on automatic saving'); await a.waitForTimeout(300); await a.screenshot({ path: '/tmp/s-app-first2.png' });
   await a.evaluate(() => { location.hash = 'settings'; }); await a.click('text=Save backup'); await until(() => log.some((x) => x.type === 'save' && JSON.parse(x.content).app === 'job-trail'), 'backup goes through the save panel');

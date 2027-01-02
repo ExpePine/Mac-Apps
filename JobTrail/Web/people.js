@@ -136,11 +136,11 @@
       let hit = own.find((i) => i.fileAt === when) || named.find((i) => i.fileAt === when && (!fresh.has(i) || !r.slug));
       // 2. The invitation Job Trail recorded itself, sent within a day of this row.
       if (!hit && at) {
-        const near = (own.length ? own : named.filter((i) => vague(r.slug) || vague(i.slug))).filter((i) => !i.fileAt && i.sentAt && Math.abs(i.sentAt - at) <= DAY).sort((a, b) => Math.abs(a.sentAt - at) - Math.abs(b.sentAt - at));
+        const near = (own.length ? own : named.filter((i) => vague(r.slug) || vague(i.slug))).filter((i) => !i.fileAt && i.sentAt && Math.abs(i.sentAt - at) <= Math.max(DAY, i.about || 0)).sort((a, b) => Math.abs(a.sentAt - at) - Math.abs(b.sentAt - at));
         if (near.length && new Set(near.map((i) => i.slug)).size === 1) hit = near[0];
       }
       if (hit) {
-        hit.fileAt = when; hit.confirmed = true;
+        hit.fileAt = when; hit.confirmed = true; if (hit.about && at) { hit.sentAt = at; delete hit.about; }
         if (r.message) hit.note = r.message;
         if (r.slug && hit.slug !== r.slug) { hit.slug = r.slug; hit.url = Core.profileUrl(r.slug); push(bySlug, r.slug, hit); }
         continue;

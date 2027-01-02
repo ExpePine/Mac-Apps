@@ -13,7 +13,7 @@
     person: (s, m, now) => Core.linkPerson(s, m.person, now),
     personCompany: (s, m) => { (s.companies ||= {})[m.person] = Core.clean(m.company).slice(0, 200); },
     invite: (s, m, now) => Core.recordInvite(s, { ...m.person, confirmed: true }, now)?.key,
-    inviteNote: (s, m) => { const i = own(s.invites, m.key); if (i) i.note = String(m.note).trim().slice(0, 1000); },
+    inviteNote: (s, m) => { const i = own(s.invites, m.key); if (i) { i.note = String(m.note).trim().slice(0, 1000); i.noteEdited = true; } },
     inviteStatus: (s, m, now) => Core.setInvite(s, m.key, m.status, now, true),
     removeInvites: (s, m) => { for (const k of m.keys) delete s.invites?.[k]; },
     savePost: (s, m, now) => Core.savePost(s, m.post, now),

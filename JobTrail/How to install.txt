@@ -1,4 +1,4 @@
-JOB TRAIL 2.3.1
+JOB TRAIL 2.4
 
 One Mac app with its Safari extension inside. Needs macOS 13 or later and Safari 16.4 or later. Intel and Apple silicon.
 
@@ -61,6 +61,9 @@ WHAT TAKES A CLICK
 - Capturing a LinkedIn page: click Job Trail in Safari's toolbar, then Capture. It takes one screenshot of the part you
   can see. Job Trail lists the people, messages and posts in it under Screenshots, and puts people beside your Naukri
   jobs at the same company. You can also drop a screenshot on the window, or paste one under Screenshots.
+- Keeping the message you send with a connection request: capture it while the message is on screen, either in the
+  "Add a note" box just before you press Send, or later in LinkedIn's list of sent invitations or the conversation.
+  Job Trail saves it with the person as an invitation you sent. Open the person to read or correct the message.
 - Keeping a part of a job description: select it in Job Trail and press Save chip, or select it on the job page,
   right-click and choose Save to JD chips. They collect under JD chips.
 - Finding people for a job you haven't applied to: open the job in Job Trail and press Find people.

@@ -44,6 +44,18 @@ sys.exit(not (s["kind"] == "post" and [e["name"] for e in s["entries"]] == ["Ana
 PY
 [ "$(ls "$DATA/Screenshots" | wc -l)" -eq 1 ] && [ -z "$(ls "$DATA/Inbox")" ] && ok "its picture is kept and the inbox is empty" || bad "its picture is kept and the inbox is empty"
 
+echo "== The message sent with an invitation"
+sips -s format jpeg test/sample-note.png --out "$DATA/Inbox/note-test.jpg" >/dev/null
+echo '{"url":"https://www.linkedin.com/search/results/people/","title":"Search | LinkedIn","kind":"","note":"","at":1798900000000}' > "$DATA/Inbox/note-test.json"
+for _ in $(seq 1 45); do grep -q "note-test" "$DATA/ops.json" 2>/dev/null && break; sleep 1; done
+python3 - "$DATA/ops.json" <<'PY' && ok "the message is read with the right person" || bad "the message is read with the right person"
+import json, sys
+e = [o["m"]["shot"] for o in json.load(open(sys.argv[1])) if o["m"]["type"] == "shot" and o["m"]["shot"]["id"] == "note-test"][0]["entries"]
+print("ok   read:", e)
+words = " ".join(e[0]["talk"][0]["text"].split())
+sys.exit(not (len(e) == 1 and e[0]["name"] == "Bo Sample" and words.startswith("Hi Bo") and words.endswith("short chat about the team.")))
+PY
+
 echo "== LinkLog's library"
 LL="$HOME/Library/Application Support/LinkLog"; mkdir -p "$LL/Screenshots"; cp test/sample-feed.png "$LL/Screenshots/LL1.png"; echo '[{"name":"Ana"}]' > "$LL/library.json"
 swiftc App/Shots.swift App/Search.swift Shared/Store.swift test/linklog/main.swift -o build/linklog-test && build/linklog-test && [ -f "$LL/Screenshots/LL1.png" ] && ok "LinkLog's lists and pictures are copied, and its own stay" || bad "LinkLog's lists and pictures are copied, and its own stay"
