@@ -239,5 +239,62 @@ try? FileManager.default.removeItem(at: peopleFolder)
 let old = #"{"id":"11111111-2222-3333-4444-555555555555","name":"Ana","headline":"","detail":"","when":"","degree":""}"#
 expect(try JSONDecoder().decode(Entry.self, from: Data(old.utf8)).name, "Ana")
 
+// JD lines: pasted from any page, split, matched to a saved job, kept once
+expect(JDLines.split("• Own the test plan\n\n  - Lead 3-5 testers\r\n• own the test plan\n3+ years of Swift"), ["Own the test plan", "Lead 3-5 testers", "3+ years of Swift"])
+let lineFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let lineInbox = Inbox(folder: lineFolder.appendingPathComponent("Inbox"))
+let jobPage = "https://www.naukri.com/job-listings-sample-1"
+var lineLibrary = try Library(folder: lineFolder)
+var sampleJob = Capture(id: UUID(), capturedAt: day(1), url: jobPage, pageTitle: "Sample", kind: .job, note: "", imageFile: "x.png", entries: [], lines: [])
+sampleJob.job = Job(message: ["title": "Sample Tester", "company": "Sample Ltd", "description": "Made up"])
+try Data([1]).write(to: lineFolder.appendingPathComponent("x"))
+try lineLibrary.add(sampleJob, imageAt: lineFolder.appendingPathComponent("x"))
+try lineInbox.receive(["url": jobPage + "?src=a", "title": "T", "lines": "One\nTwo"], now: day(2))
+try lineInbox.receive(["url": jobPage + "?src=b", "title": "T", "lines": "two\nThree"], now: day(3))
+try lineInbox.receive(["url": "https://careers.example.com/1", "title": "Other role", "lines": "Four"], now: day(4))
+expect(lineInbox.pending().count, 0)
+for item in lineInbox.pendingLines() { try lineLibrary.add(item); lineInbox.remove(item) }
+expect(lineInbox.pendingLines().count, 0)
+let lineGroups = JDLines.groups(try Library(folder: lineFolder).lines)
+expect(lineGroups.map(\.copyText), ["Other role\n- Four", "Sample Tester, Sample Ltd\n- One\n- Two\n- Three"])
+expect(lineGroups[1].id, JDLines.page(jobPage))
+expect(JDLines.groups(lineLibrary.lines, matching: "tester thr").map { $0.lines.map(\.text) }, [["Three"]])
+expect(JDLines.page("https://www.linkedin.com/jobs/search/?currentJobId=7&x=1") == JDLines.page("https://www.linkedin.com/jobs/search/?currentJobId=8"), false)
+do { try lineInbox.receive(["url": "", "lines": " \n"]); expect("saved", "refused") } catch { expect(error as? LinkLogError, .noLines) }
+try? FileManager.default.removeItem(at: lineFolder)
+
+// Company and role lists
+let listFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+var listLibrary = try Library(folder: listFolder)
+try listLibrary.add("Zed Ltd\nAcme, Inc", to: .companies)
+try listLibrary.add("acme, inc\nMid Co", to: .companies)
+try listLibrary.add("QA Lead", to: .roles)
+try listLibrary.remove("Zed Ltd", from: .companies)
+expect(try Library(folder: listFolder).lists, [.companies: ["Acme, Inc", "Mid Co"], .roles: ["QA Lead"]])
+try? FileManager.default.removeItem(at: listFolder)
+
+// People search: made-up results in Serper's format
+expect(PeopleFinder.shortName("Sample Labs (India) Pvt. Ltd."), "Sample Labs")
+expect(PeopleFinder.queries(company: "Confidential"), [])
+expect(PeopleFinder.queries(company: "Sample Labs Ltd")[0].hasPrefix(#"site:linkedin.com/in "Sample Labs" ("#), true)
+let results = """
+{"organic":[
+{"title":"Ana-Mary Example - Talent Acquisition Lead - Sample Labs | LinkedIn","link":"https://in.linkedin.com/in/ana-example?trk=x","snippet":"Hiring"},
+{"title":"Bo Sample – CTO at Sample Labs","link":"https://www.linkedin.com/in/bo-sample/","snippet":""},
+{"title":"Cy Person - Tester - Sample Labs","link":"https://www.linkedin.com/in/cy","snippet":"Tester"},
+{"title":"Di Other - Director - Sample Labsmith","link":"https://www.linkedin.com/in/di","snippet":""},
+{"title":"Sample Labs","link":"https://www.linkedin.com/company/sample","snippet":"Director"},
+{"title":"Ed Fake - CEO - Sample Labs","link":"https://linkedin.com.evil.example/in/ed","snippet":""}]}
+"""
+let foundPeople = try PeopleFinder.contacts(status: 200, data: Data(results.utf8), company: "Sample Labs Pvt Ltd")
+expect(foundPeople, [
+    Contact(name: "Ana-Mary Example", headline: "Talent Acquisition Lead, Sample Labs", url: "https://www.linkedin.com/in/ana-example", group: .hr),
+    Contact(name: "Bo Sample", headline: "CTO at Sample Labs", url: "https://www.linkedin.com/in/bo-sample", group: .senior)])
+expect(PeopleFinder.merge([foundPeople, foundPeople]).count, 2)
+for (status, wanted) in [(403, SearchError.badKey), (429, .busy), (400, .failed("No credits"))] {
+    do { _ = try PeopleFinder.contacts(status: status, data: Data(#"{"message":"No credits"}"#.utf8), company: "x"); expect("read", "refused") }
+    catch { expect(error as? SearchError, wanted) }
+}
+
 print(failures == 0 ? "All checks passed" : "\(failures) checks failed")
 exit(failures == 0 ? 0 : 1)

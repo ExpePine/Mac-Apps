@@ -65,6 +65,13 @@ public struct Job: Codable, Equatable, Sendable {
     public var facts: String { [company, location, experience, salary].filter { !$0.isEmpty }.joined(separator: ", ") }
 }
 
+/// Lists the user keeps by hand.
+public enum NameList: String, CaseIterable, Identifiable, Sendable {
+    case companies, roles
+    public var id: String { rawValue }
+    public var label: String { self == .companies ? "Companies" : "Job roles" }
+}
+
 public enum JobStatus: String, Codable, CaseIterable, Identifiable, Sendable {
     case saved, applied, interviewing, closed
     public var id: String { rawValue }
@@ -161,6 +168,8 @@ public struct Capture: Codable, Equatable, Identifiable, Sendable {
     public var waitingForGroq = false
     public var job: Job?
     public var jobStatus: JobStatus?
+    /// People found at the job's company. Nil until searched.
+    public var contacts: [Contact]?
     /// Set when reading failed, so the user can see it and retry.
     public var problem: String?
 

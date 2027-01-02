@@ -1,7 +1,7 @@
 import Foundation
 
 public enum LinkLogError: LocalizedError, Equatable {
-    case notSupported, noJob, badImage, imageTooLarge, noSharedFolder, badMessage
+    case notSupported, noJob, badImage, imageTooLarge, noSharedFolder, badMessage, noLines, tooManyLines
 
     public var errorDescription: String? {
         switch self {
@@ -10,6 +10,8 @@ public enum LinkLogError: LocalizedError, Equatable {
         case .badImage: return "Safari didn't return a usable screenshot."
         case .imageTooLarge: return "The screenshot is too large to save."
         case .noSharedFolder: return "LinkLog's folder isn't available. Open the LinkLog app once, then try again."
+        case .noLines: return "Paste some lines first."
+        case .tooManyLines: return "That's too much text at once. Paste fewer lines."
         case .badMessage: return "The capture was incomplete."
         }
     }
@@ -37,6 +39,7 @@ public struct Inbox: Sendable {
     /// Checks a message from the popup and saves it. Returns the new capture's id.
     @discardableResult
     public func receive(_ message: [String: Any], now: Date = Date()) throws -> UUID {
+        if let pasted = message["lines"] as? String { return try receive(lines: pasted, message, now: now) }
         guard let url = message["url"] as? String, let image = message["image"] as? String else {
             throw LinkLogError.badMessage
         }
@@ -67,6 +70,29 @@ public struct Inbox: Sendable {
         }
         return id
     }
+
+    /// Pasted lines are welcome from any page, such as a company's own careers site.
+    private func receive(lines pasted: String, _ message: [String: Any], now: Date) throws -> UUID {
+        guard pasted.count <= JDLines.maxCharacters else { throw LinkLogError.tooManyLines }
+        let lines = JDLines.split(pasted)
+        guard !lines.isEmpty else { throw LinkLogError.noLines }
+        let item = PendingLines(id: UUID(), addedAt: now, url: message["url"] as? String ?? "",
+                                pageTitle: message["title"] as? String ?? "", lines: lines)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(item).write(to: file(item), options: .atomic)
+        return item.id
+    }
+
+    private func file(_ item: PendingLines) -> URL { folder.appendingPathComponent("\(item.id.uuidString).lines") }
+
+    public func pendingLines() -> [PendingLines] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "lines" }
+            .compactMap { try? JSONDecoder().decode(PendingLines.self, from: Data(contentsOf: $0)) }
+            .sorted { $0.addedAt < $1.addedAt }
+    }
+
+    public func remove(_ item: PendingLines) { try? FileManager.default.removeItem(at: file(item)) }
 
     static func decode(_ dataURL: String) throws -> (Data, String) {
         let types = ["data:image/png;base64,": "png", "data:image/jpeg;base64,": "jpg"]

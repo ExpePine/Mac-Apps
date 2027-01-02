@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var store: Store
     @State private var key = ""
+    @State private var searchKey = ""
 
     var body: some View {
         Form {
@@ -17,6 +18,17 @@ struct SettingsView: View {
                 Button("Remove key") { store.saveKey("") }.disabled(!store.hasKey)
                 Link("Get a key", destination: URL(string: "https://console.groq.com/keys")!)
             }
+            SecureField("Serper key, to find people", text: $searchKey, prompt: Text(store.hasSearchKey ? "Saved in your Keychain" : "Paste your key"))
+            HStack {
+                Button("Save key") {
+                    store.saveSearchKey(searchKey)
+                    searchKey = ""
+                }
+                .disabled(searchKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Remove key") { store.saveSearchKey("") }.disabled(!store.hasSearchKey)
+                Link("Get a key", destination: URL(string: "https://serper.dev")!)
+            }
+            Toggle("Find HR and senior people for each saved job automatically", isOn: $store.autoSearch)
             TextField("Your name on LinkedIn", text: $store.myName, prompt: Text("So LinkLog knows which messages are yours"))
             TextField("Your aim, for message drafts", text: $store.goal, axis: .vertical).lineLimit(2...4)
             ForEach(Facet.allCases) { facet in

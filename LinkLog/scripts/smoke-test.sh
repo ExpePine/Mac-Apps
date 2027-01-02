@@ -29,6 +29,9 @@ cat > "$ROOT/Inbox/job-tmp" <<JSON
 {"id":"$JOB","capturedAt":800000001,"url":"https://www.naukri.com/job-listings-sample-1","pageTitle":"Sample","note":"","imageFile":"$JOB.png","job":{"title":"Sample Tester","company":"Sample Ltd","location":"Pune","experience":"3-5 Yrs","salary":"","skills":["Testing"],"description":"Made-up job."}}
 JSON
 mv "$ROOT/Inbox/job-tmp" "$ROOT/Inbox/$JOB.json"
+cat > "$ROOT/Inbox/33333333-2222-3333-4444-555555555555.lines" <<JSON
+{"id":"33333333-2222-3333-4444-555555555555","addedAt":800000002,"url":"https://www.naukri.com/job-listings-sample-1","pageTitle":"Sample","lines":["Own the test plan"]}
+JSON
 cat > "$ROOT/Inbox/tmp" <<JSON
 {"id":"$ID","capturedAt":800000000,"url":"https://www.linkedin.com/feed/","pageTitle":"Feed | LinkedIn","note":"Sample","imageFile":"$ID.png"}
 JSON
@@ -50,8 +53,9 @@ if c["kind"] != "post" or names != ["Ana Example", "Sample Ltd"]:
     sys.exit(f"error: unexpected result {c['kind']} {names} {c.get('problem')}")
 PY
 [ -z "$(ls "$ROOT/Inbox")" ] || { echo "error: inbox was not emptied"; exit 1; }
+grep -q '"jobTitle":"Sample Tester"' "$ROOT/lines.json" || { echo "error: the JD line was not matched to its job"; exit 1; }
 # Reopen on each of the other screens.
-for SCREEN in jobs people todo sectors; do
+for SCREEN in jobs lines people todo sectors lists; do
   pkill -x LinkLog; sleep 2
   open -n "${1:-$PWD/dist/LinkLog.app}" --args -section "$SCREEN"
   sleep 5

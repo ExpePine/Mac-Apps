@@ -8,6 +8,12 @@ public struct Library {
 
     public private(set) var summaries: [String: SectorSummary] = [:]
 
+    public private(set) var lines: [JDLine] = []
+
+    public private(set) var lists: [NameList: [String]] = [:]
+
+    private func listFile(_ list: NameList) -> URL { folder.appendingPathComponent("\(list.rawValue).json") }
+    private var linesFile: URL { folder.appendingPathComponent("lines.json") }
     private var index: URL { folder.appendingPathComponent("library.json") }
     private var editsFile: URL { folder.appendingPathComponent("people.json") }
     private var summariesFile: URL { folder.appendingPathComponent("sectors.json") }
@@ -27,6 +33,12 @@ public struct Library {
         }
         if FileManager.default.fileExists(atPath: summariesFile.path) {
             summaries = try JSONDecoder().decode([String: SectorSummary].self, from: Data(contentsOf: summariesFile))
+        }
+        if FileManager.default.fileExists(atPath: linesFile.path) {
+            lines = try JSONDecoder().decode([JDLine].self, from: Data(contentsOf: linesFile))
+        }
+        for list in NameList.allCases where FileManager.default.fileExists(atPath: listFile(list).path) {
+            lists[list] = try JSONDecoder().decode([String].self, from: Data(contentsOf: listFile(list)))
         }
     }
 
@@ -61,6 +73,42 @@ public struct Library {
         new[sector] = summary
         try JSONEncoder().encode(new).write(to: summariesFile, options: .atomic)
         summaries = new
+    }
+
+    /// Names the job from its saved page, or from the page title. Skips lines this job already has.
+    public mutating func add(_ item: PendingLines) throws {
+        let saved = savedJob(at: item.url)?.job
+        let page = JDLines.page(item.url)
+        let known = Set(lines.filter { JDLines.page($0.url) == page }.map { $0.text.lowercased() })
+        let new = item.lines.filter { !known.contains($0.lowercased()) }.map {
+            JDLine(id: UUID(), text: $0, jobTitle: saved?.title ?? PageParser.cleanTitle(item.pageTitle),
+                   company: saved?.company ?? "", url: item.url, addedAt: item.addedAt)
+        }
+        try save(lines: lines + new)
+    }
+
+    public mutating func deleteLine(_ id: UUID) throws { try save(lines: lines.filter { $0.id != id }) }
+
+    /// Adds one name per pasted line, skipping any already there, and keeps the list in A to Z order.
+    public mutating func add(_ pasted: String, to list: NameList) throws {
+        let old = lists[list] ?? []
+        let known = Set(old.map { $0.lowercased() })
+        let new = JDLines.split(pasted).filter { !known.contains($0.lowercased()) }
+        try save((old + new).sorted { $0.lowercased() < $1.lowercased() }, as: list)
+    }
+
+    public mutating func remove(_ name: String, from list: NameList) throws {
+        try save((lists[list] ?? []).filter { $0 != name }, as: list)
+    }
+
+    private mutating func save(_ names: [String], as list: NameList) throws {
+        try JSONEncoder().encode(names).write(to: listFile(list), options: .atomic)
+        lists[list] = names
+    }
+
+    private mutating func save(lines new: [JDLine]) throws {
+        try JSONEncoder().encode(new).write(to: linesFile, options: .atomic)
+        lines = new
     }
 
     private mutating func save(_ new: [Capture]) throws {

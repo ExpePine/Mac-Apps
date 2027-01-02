@@ -5,6 +5,8 @@ One Safari button and one Mac app. Press the button on a LinkedIn page or a Nauk
 - **LinkedIn:** a screenshot of the part you can see. Groq reads the text, and LinkLog files it as a post, profile, connection or other type.
 - **Naukri:** the full job description, with title, company, location, experience, salary and skills.
 
+- **Any job page:** paste the lines you like into the button's box, and LinkLog keeps them by job.
+
 ## Install
 
 You need macOS 13 or later. No Apple Developer account is needed.
@@ -14,6 +16,8 @@ You need macOS 13 or later. No Apple Developer account is needed.
 3. In Safari, go to **Settings > Advanced** and turn on "Show features for web developers". Then open the **Developer** tab and turn on "Allow unsigned extensions". Safari turns this off each time it quits, so repeat it after a restart.
 4. In **Settings > Extensions**, turn on **LinkLog Capture**.
 5. In LinkLog, open **LinkLog > Settings** and paste your own [Groq API key](https://console.groq.com/keys).
+
+6. To find HR and senior people, also paste a [Serper key](https://serper.dev) there. Its site offered 2,500 free searches without a card on 1 January 2027.
 
 To build it yourself on a Mac with Xcode, run `scripts/build-dmg.sh`.
 
@@ -26,6 +30,20 @@ To build it yourself on a Mac with Xcode, run `scripts/build-dmg.sh`.
 Saving the same Naukri job again refreshes it and keeps its status and note. A job also lists people you saved from LinkedIn whose headline names that company.
 
 In the app you can search, filter by type, correct details, read a screenshot again, delete, and export to CSV.
+
+## JD lines
+
+Copy lines from a job page, click the LinkLog button, paste them into the box and press **Add lines**. **JD lines** in the app lists them by job, with a Copy button for each job and one for everything, so you can build a resume against them.
+
+## Lists
+
+Keep your own list of companies and list of job roles. Type or paste several at once, one per line.
+
+## HR and senior people
+
+With a Serper key saved, LinkLog searches Google for LinkedIn profiles of HR and senior people at the company of each saved job, and shows their names and links on the job. It uses two searches a job, for at most 15 jobs a day automatically; **Search again** is not limited. Turn off automatic searching in Settings.
+
+These come from Google's results, so some may have moved on and some may be missing. Results that don't name the company are dropped. LinkLog doesn't open or read the profiles.
 
 ## What it picks out
 
@@ -80,7 +98,8 @@ Sectors use the industry choices in Settings. Older captures need **Read again**
 - On LinkedIn, the extension uses only the screenshot, page title and address. On Naukri, it also reads the job description from the page. Job descriptions are not sent to Groq.
 - Each screenshot is sent to Groq, including anything private in it, such as messages. Message drafts and sector summaries send Groq the related notes and messages when you press their buttons. Turn this off in LinkLog's Settings to read text on your Mac only.
 - Groq says it doesn't keep requests by default but may log them for up to 30 days to investigate errors or abuse. You can opt out in its Data Controls settings. See [its data page](https://console.groq.com/docs/your-data).
-- Your Groq key is stored in the Mac's Keychain, not in this repository. The extension never sees it.
+- People searches send Serper the company's name and nothing about you beyond your key.
+- Your Groq and Serper keys are stored in the Mac's Keychain, not in this repository. The extension never sees them.
 - Captures are stored unencrypted in `~/Library/Application Support/LinkLog`.
 
 ## LinkedIn's rules

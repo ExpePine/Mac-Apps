@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 struct JobsView: View {
@@ -68,6 +67,10 @@ struct JobDetail: View {
         return company.count < 3 ? [] : store.people.filter { $0.headline.lowercased().contains(company) }
     }
 
+    private var picked: JDLineGroup? {
+        JDLines.groups(store.lines).first { $0.id == JDLines.page(capture.url) }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -84,10 +87,11 @@ struct JobDetail: View {
                     .frame(maxWidth: 220)
                     if PageParser.isNaukri(capture.url), let page = URL(string: capture.url) { Link("Open on Naukri", destination: page) }
                     Button("Copy description") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString("\(job.title)\n\(job.facts)\n\n\(job.description)", forType: .string)
+                        copyText("\(job.title)\n\(job.facts)\n\n\(job.description)")
                     }
                 }
+                FoundPeople(capture: capture, company: job.company)
+                if let picked { LineGroupView(group: picked) }
                 if !contacts.isEmpty {
                     Text("People you saved at \(job.company)").fontWeight(.semibold)
                     ForEach(contacts) { Text("\($0.name), \($0.stage.label.lowercased())") }
@@ -110,6 +114,51 @@ struct JobDetail: View {
         .toolbar { Button("Delete", role: .destructive) { confirmingDelete = true } }
         .confirmationDialog("Delete this job?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) { store.delete(capture.id) }
+        }
+    }
+}
+
+/// LinkedIn links for HR and senior people at the job's company.
+private struct FoundPeople: View {
+    @EnvironmentObject private var store: Store
+    let capture: Capture
+    let company: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("HR and senior people").font(.headline)
+                if store.searching == capture.id {
+                    ProgressView().controlSize(.small)
+                } else if store.hasSearchKey, !PeopleFinder.queries(company: company).isEmpty {
+                    Button(capture.contacts == nil ? "Find people" : "Search again") { Task { await store.findPeople(for: capture) } }
+                        .disabled(store.searching != nil)
+                }
+            }
+            if PeopleFinder.queries(company: company).isEmpty {
+                Text("This job doesn't name its company.").foregroundStyle(.secondary)
+            } else if !store.hasSearchKey {
+                Text("Add a free Serper key in LinkLog > Settings to find them.").foregroundStyle(.secondary)
+            }
+            if let problem = store.searchProblem { Text(problem).foregroundStyle(.red) }
+            if let found = capture.contacts {
+                if found.isEmpty { Text("No one found.").foregroundStyle(.secondary) }
+                ForEach(Contact.Group.allCases, id: \.self) { group in
+                    let people = found.filter { $0.group == group }
+                    if !people.isEmpty {
+                        Text(group.label).fontWeight(.semibold)
+                        ForEach(people) { person in
+                            HStack(alignment: .firstTextBaseline) {
+                                if let page = URL(string: person.url) { Link(person.name, destination: page) }
+                                Text(person.headline).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                    }
+                }
+                if !found.isEmpty {
+                    Text("From Google results, so check that they still work there.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 }

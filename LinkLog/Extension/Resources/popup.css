@@ -1,7 +1,13 @@
 :root { color-scheme: light dark; }
-body { width: 230px; margin: 0; padding: 14px; font: 14px -apple-system, system-ui, sans-serif; }
+body { width: 280px; margin: 0; padding: 14px; font: 14px -apple-system, system-ui, sans-serif; }
 p { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
 button { font: inherit; width: 100%; margin-top: 10px; padding: 8px; border: 0; border-radius: 7px; background: #0f6b5c; color: #fff; font-weight: 600; }
+#again { background: transparent; color: inherit; border: 1px solid #888; }
+form { margin-top: 12px; padding-top: 12px; border-top: 1px solid #8884; }
+label { display: block; margin-bottom: 6px; font-weight: 600; }
+textarea { box-sizing: border-box; width: 100%; font: inherit; resize: vertical; }
+#added:not(:empty) { margin-top: 8px; }
+button:disabled { opacity: .5; }
 button:focus-visible { outline: 3px solid #58b8a6; outline-offset: 2px; }
 .saved { color: #0f6b5c; font-weight: 600; }
 .error { color: #b3261e; }

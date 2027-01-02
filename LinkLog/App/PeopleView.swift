@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Switches between the two screens.
+/// Switches between the screens.
 struct RootView: View {
-    enum Section: String { case captures, jobs, people, todo, sectors }
+    enum Section: String { case captures, jobs, lines, people, todo, sectors, lists }
     @EnvironmentObject private var store: Store
     @AppStorage("section") private var section = Section.captures
 
@@ -12,9 +12,11 @@ struct RootView: View {
             switch section {
             case .captures: ContentView()
             case .jobs: JobsView()
+            case .lines: LinesView()
             case .people: PeopleView()
             case .todo: ToDoView()
             case .sectors: SectorsView()
+            case .lists: ListsView()
             }
         }
         .toolbar {
@@ -22,9 +24,11 @@ struct RootView: View {
                 Picker("Show", selection: $section) {
                     Text("Saved").tag(Section.captures)
                     Text("Jobs").tag(Section.jobs)
+                    Text("JD lines").tag(Section.lines)
                     Text("People").tag(Section.people)
                     Text("To do").tag(Section.todo)
                     Text("Sectors").tag(Section.sectors)
+                    Text("Lists").tag(Section.lists)
                 }
                 .pickerStyle(.segmented)
             }

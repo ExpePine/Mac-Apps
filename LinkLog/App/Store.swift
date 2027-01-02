@@ -46,6 +46,20 @@ final class Store: ObservableObject {
     @Published private(set) var insights: [Insight] = []
     @Published private(set) var summaries: [String: SectorSummary] = [:]
 
+    @Published private(set) var lines: [JDLine] = []
+    @Published private(set) var lists: [NameList: [String]] = [:]
+
+    /// People search, through Serper.
+    @Published private(set) var hasSearchKey = Keychain.load(.serper) != nil
+    @Published private(set) var searching: UUID?
+    @Published private(set) var searchProblem: String?
+    @Published var autoSearch = UserDefaults.standard.object(forKey: "autoSearch") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoSearch, forKey: "autoSearch") }
+    }
+    /// Keeps automatic searching from using up the free allowance. Each job takes two searches.
+    static let autoJobsPerDay = 15
+    private var searchPausedUntil = Date.distantPast
+
     private var pausedUntil = Date.distantPast
     private var isReading = false
     private var library: Library?
@@ -57,6 +71,8 @@ final class Store: ObservableObject {
             let opened = try Library(folder: Inbox.sharedRoot())
             library = opened
             captures = opened.captures
+            lines = opened.lines
+            lists = opened.lists
             refreshPeople()
             inbox = try Inbox.shared()
         } catch {
@@ -66,11 +82,70 @@ final class Store: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.importPending()
+                self?.importLines()
+                await self?.findPeopleForNewJobs()
                 await self?.readWaiting()
                 self?.showDueCount()
             }
         }
         Task { await importPending() }
+    }
+
+    /// Runs after captures are imported, so lines can be matched to a job saved at the same moment.
+    private func importLines() {
+        guard !isImporting, let inbox else { return }
+        for item in inbox.pendingLines() {
+            guard change({ try $0.add(item) }) else { return }
+            inbox.remove(item)
+        }
+    }
+
+    func add(_ pasted: String, to list: NameList) { change { try $0.add(pasted, to: list) } }
+    func remove(_ name: String, from list: NameList) { change { try $0.remove(name, from: list) } }
+
+    func deleteLine(_ id: UUID) { change { try $0.deleteLine(id) } }
+
+    /// Searches once for each open job, newest first.
+    private func findPeopleForNewJobs() async {
+        guard autoSearch, hasSearchKey, searching == nil, Date() >= searchPausedUntil,
+              let next = captures.first(where: {
+                  $0.contacts == nil && $0.jobStatus != .closed && !PeopleFinder.queries(company: $0.job?.company ?? "").isEmpty
+              }) else { return }
+        let defaults = UserDefaults.standard
+        let today = Date().formatted(.iso8601.year().month().day())
+        let used = defaults.string(forKey: "searchDay") == today ? defaults.integer(forKey: "searchCount") : 0
+        guard used < Self.autoJobsPerDay else { return }
+        defaults.set(today, forKey: "searchDay")
+        defaults.set(used + 1, forKey: "searchCount")
+        await findPeople(for: next)
+    }
+
+    func findPeople(for capture: Capture) async {
+        guard searching == nil, let company = capture.job?.company, let key = Keychain.load(.serper) else { return }
+        searching = capture.id
+        defer { searching = nil }
+        do {
+            let found = try await SerperClient.people(at: company, key: key)
+            searchProblem = nil
+            // The job may have been edited or deleted in the meantime.
+            guard var current = captures.first(where: { $0.id == capture.id }) else { return }
+            current.contacts = found
+            change { try $0.update(current) }
+        } catch {
+            searchProblem = error is URLError ? "Serper can't be reached. Check your connection." : error.localizedDescription
+            searchPausedUntil = error as? SearchError == .badKey ? .distantFuture : Date().addingTimeInterval(1800)
+        }
+    }
+
+    func saveSearchKey(_ key: String) {
+        do {
+            try Keychain.save(key, .serper)
+            hasSearchKey = Keychain.load(.serper) != nil
+            searchPausedUntil = .distantPast
+            searchProblem = nil
+        } catch {
+            problem = "The key couldn't be saved: \(error.localizedDescription)"
+        }
     }
 
     func importPending() async {
@@ -248,6 +323,8 @@ final class Store: ObservableObject {
             try edit(&copy)
             library = copy
             captures = copy.captures
+            lines = copy.lines
+            lists = copy.lists
             refreshPeople()
             return true
         } catch {
