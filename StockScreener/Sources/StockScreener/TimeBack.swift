@@ -39,6 +39,7 @@ struct TimeBackView: View {
                 Picker("Look back", selection: $lookback) { ForEach([22, 44, 66, 132, 250], id: \.self) { Text("\($0) days").tag($0) } }.frame(width: 190)
                 Button(busy ? "Working…" : "Go back") { Task { await run() } }.keyboardShortcut(.defaultAction).disabled(busy || symbol.isEmpty || conds.isEmpty)
             }
+            symbolSuggestions
             Text("Events, one per line — A, B, C … in the order you list them (F syntax: LINE_STEPS = 4 · DELSMA > 60 + JMP > 80 · A crosses B). The machine finds the order they actually happened in.")
                 .font(.caption).foregroundStyle(.secondary)
             TextEditor(text: $condsRaw).font(.body.monospaced()).frame(height: 80)
@@ -160,6 +161,28 @@ struct TimeBackView: View {
         if showChart, !symbol.isEmpty {
             // the delivery chart grows day by day with the animation; arrows = the day each event began
             DeliveryMiniChart(symbol: symbol.uppercased(), lw: lw).frame(minHeight: 220, idealHeight: 280)
+        }
+    }
+
+    // MARK: symbol autocomplete
+
+    @State private var symFocus = false
+    private static var allSymbols: [String] = []
+    @ViewBuilder private var symbolSuggestions: some View {
+        let q = symbol.uppercased().trimmingCharacters(in: .whitespaces)
+        let book = DeliveryCenter.shared.book.series
+        let all: [String] = {
+            if Self.allSymbols.count != book.count { Self.allSymbols = book.keys.sorted() }
+            return Self.allSymbols
+        }()
+        let m = q.isEmpty || book[q] != nil ? [] : Array((all.filter { $0.hasPrefix(q) } + all.filter { !$0.hasPrefix(q) && $0.contains(q) }).prefix(10))
+        if !m.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                ForEach(m, id: \.self) { s in
+                    Button(s) { symbol = s }.buttonStyle(.bordered).controlSize(.small).font(.caption.monospaced())
+                }
+            }
         }
     }
 
