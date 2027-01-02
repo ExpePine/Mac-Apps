@@ -1,6 +1,9 @@
 # LinkLog
 
-A Safari extension and a Mac app. Press **Capture** in Safari on a LinkedIn page. The extension takes one screenshot of the part you can see. The app sends it to Groq, which reads the text, and files it as a post, profile, connection or other type.
+One Safari button and one Mac app. Press the button on a LinkedIn page or a Naukri job, and it's saved:
+
+- **LinkedIn:** a screenshot of the part you can see. Groq reads the text, and LinkLog files it as a post, profile, connection or other type.
+- **Naukri:** the full job description, with title, company, location, experience, salary and skills.
 
 ## Install
 
@@ -16,10 +19,11 @@ To build it yourself on a Mac with Xcode, run `scripts/build-dmg.sh`.
 
 ## Use
 
-1. Open a LinkedIn page and scroll to what you want to keep.
-2. Click the LinkLog button in Safari's toolbar. Pick a type if you don't want it detected, and add a note if you like.
-3. Press **Capture**. If Safari asks, allow access to the page.
-4. The capture appears in LinkLog within a few seconds. If the app is closed, it is picked up next time you open it.
+1. In Safari, open a LinkedIn page or one Naukri job.
+2. Click the LinkLog button in the toolbar. It saves straight away and says so. If Safari asks, allow access to the page.
+3. Open LinkLog. **Saved** shows everything, **Jobs** shows job descriptions.
+
+Saving the same Naukri job again refreshes it and keeps its status and note. A job also lists people you saved from LinkedIn whose headline names that company.
 
 In the app you can search, filter by type, correct details, read a screenshot again, delete, and export to CSV.
 
@@ -72,8 +76,8 @@ Sectors use the industry choices in Settings. Older captures need **Read again**
 
 ## Privacy
 
-- Nothing is captured until you press Capture.
-- The extension doesn't read or change the page's code. It uses the screenshot, page title and address.
+- Nothing is captured until you press the button.
+- On LinkedIn, the extension uses only the screenshot, page title and address. On Naukri, it also reads the job description from the page. Job descriptions are not sent to Groq.
 - Each screenshot is sent to Groq, including anything private in it, such as messages. Message drafts and sector summaries send Groq the related notes and messages when you press their buttons. Turn this off in LinkLog's Settings to read text on your Mac only.
 - Groq says it doesn't keep requests by default but may log them for up to 30 days to investigate errors or abuse. You can opt out in its Data Controls settings. See [its data page](https://console.groq.com/docs/your-data).
 - Your Groq key is stored in the Mac's Keychain, not in this repository. The extension never sees it.

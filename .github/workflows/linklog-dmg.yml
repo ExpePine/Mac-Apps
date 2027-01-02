@@ -25,6 +25,7 @@ jobs:
       - name: Tests (text sorting, storage, export)
         run: |
           node --check Extension/Resources/popup.js
+          node --check Extension/Resources/job-reader.js
           swiftc -swift-version 5 Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests"
           "$RUNNER_TEMP/tests"
 

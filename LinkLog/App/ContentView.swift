@@ -2,6 +2,20 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+let howTo = "1. In Safari, open a LinkedIn page or a Naukri job.\n2. Click the LinkLog button in the toolbar.\n3. It appears here."
+
+/// Jobs and LinkedIn pages look different, so each has its own detail.
+struct SavedDetail: View {
+    let capture: Capture
+    var body: some View {
+        if let job = capture.job {
+            JobDetail(capture: capture, job: job).id(capture.id)
+        } else {
+            CaptureDetail(capture: capture).id(capture.id)
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject private var store: Store
     @State private var filter: CaptureKind?
@@ -50,11 +64,9 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 260, ideal: 300)
         } detail: {
             if let capture = store.captures.first(where: { $0.id == selection }) {
-                CaptureDetail(capture: capture).id(capture.id)
+                SavedDetail(capture: capture)
             } else {
-                Text(store.captures.isEmpty
-                     ? "No captures yet. Open LinkedIn in Safari, click the LinkLog button and press Capture."
-                     : "Select a capture.")
+                Text(store.captures.isEmpty ? howTo : "Choose something on the left.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(40)
@@ -62,7 +74,7 @@ struct ContentView: View {
         }
         .onAppear { selection = selection ?? store.captures.first?.id }
         .onChange(of: store.captures.first?.id) { selection = selection ?? $0 }
-        .searchable(text: $query, prompt: "Search names, text and notes")
+        .searchable(text: $query, prompt: "Search everything you saved")
         .toolbar {
             if store.isImporting { ProgressView().controlSize(.small) }
             Button("Export CSV") {
@@ -78,7 +90,7 @@ struct ContentView: View {
     }
 }
 
-private struct CaptureRow: View {
+struct CaptureRow: View {
     let capture: Capture
 
     var body: some View {

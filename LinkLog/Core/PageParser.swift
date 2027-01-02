@@ -7,10 +7,13 @@ public enum PageParser {
 
     // MARK: Page type
 
-    public static func isLinkedIn(_ string: String) -> Bool {
+    public static func isLinkedIn(_ string: String) -> Bool { isPage(string, on: "linkedin.com") }
+    public static func isNaukri(_ string: String) -> Bool { isPage(string, on: "naukri.com") }
+
+    private static func isPage(_ string: String, on site: String) -> Bool {
         guard let parts = URLComponents(string: string), parts.scheme == "https",
               let host = parts.host?.lowercased() else { return false }
-        return host == "linkedin.com" || host.hasSuffix(".linkedin.com")
+        return host == site || host.hasSuffix("." + site)
     }
 
     public static func kind(forURL string: String) -> CaptureKind {

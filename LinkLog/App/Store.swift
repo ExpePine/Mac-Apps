@@ -81,6 +81,10 @@ final class Store: ObservableObject {
         defer { isImporting = false }
 
         for item in waiting {
+            if let job = item.job {
+                guard importJob(job, from: item, inbox) else { return }
+                continue
+            }
             var lines: [TextLine] = []
             var failure: String?
             do { lines = try await TextRecognizer.lines(in: inbox.imageURL(item)) }
@@ -97,6 +101,23 @@ final class Store: ObservableObject {
             guard change({ try $0.add(capture, imageAt: inbox.imageURL(item)) }) else { return }
             inbox.remove(item)
         }
+    }
+
+    /// Job pages arrive as text, so they need no reading. Saving one again refreshes it and keeps its status and note.
+    private func importJob(_ job: Job, from item: PendingCapture, _ inbox: Inbox) -> Bool {
+        if var known = library?.savedJob(at: item.url) {
+            known.job = job
+            known.capturedAt = item.capturedAt
+            guard change({ try $0.update(known) }) else { return false }
+        } else {
+            var capture = Capture(id: item.id, capturedAt: item.capturedAt, url: item.url, pageTitle: item.pageTitle, kind: .job,
+                                  note: item.note, imageFile: item.imageFile, entries: [], lines: [])
+            capture.kindChosen = true
+            capture.job = job
+            guard change({ try $0.add(capture, imageAt: inbox.imageURL(item)) }) else { return false }
+        }
+        inbox.remove(item)
+        return true
     }
 
     /// Sends waiting captures to Groq, oldest first, one at a time.

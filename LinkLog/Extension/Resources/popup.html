@@ -6,24 +6,8 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<form id="form">
-  <label for="kind">Save as</label>
-  <select id="kind">
-    <option value="">Detect from page</option>
-    <option value="post">Post</option>
-    <option value="profile">Profile</option>
-    <option value="connections">Connections</option>
-    <option value="message">Message</option>
-    <option value="notification">Notification</option>
-    <option value="company">Company</option>
-    <option value="job">Job</option>
-    <option value="other">Other</option>
-  </select>
-  <label for="note">Note (optional)</label>
-  <input id="note" type="text" maxlength="500" autocomplete="off">
-  <button id="capture" type="submit">Capture</button>
-  <p id="status" role="status">Saves the part of the page you can see.</p>
-</form>
+<p id="status" role="status">Saving…</p>
+<button id="again" type="button" hidden>Try again</button>
 <script src="popup.js"></script>
 </body>
 </html>

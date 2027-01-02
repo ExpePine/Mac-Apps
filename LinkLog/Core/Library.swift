@@ -85,6 +85,27 @@ public struct Library {
         return csv(rows: rows)
     }
 
+    public static func jobsCSV(_ captures: [Capture]) -> String {
+        let dates = ISO8601DateFormatter()
+        var rows = [["Saved", "Status", "Title", "Company", "Location", "Experience", "Salary", "Skills", "Description", "Note", "URL"]]
+        for c in captures {
+            var row = [dates.string(from: c.capturedAt), (c.jobStatus ?? .saved).label, c.title]
+            if let job = c.job {
+                row += [job.company, job.location, job.experience, job.salary, job.skills.joined(separator: "; "), job.description]
+            } else {
+                row += ["", "", "", "", "", c.recognisedText]
+            }
+            rows.append(row + [c.note, c.url])
+        }
+        return csv(rows: rows)
+    }
+
+    /// The same job page saved earlier. Tracking details after the "?" are ignored.
+    public func savedJob(at url: String) -> Capture? {
+        func page(_ url: String) -> String? { URLComponents(string: url).map { ($0.host ?? "") + $0.path } }
+        return captures.first { $0.job != nil && page($0.url) == page(url) }
+    }
+
     static func csv(rows: [[String]]) -> String {
         rows.map { $0.map(csvField).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
     }

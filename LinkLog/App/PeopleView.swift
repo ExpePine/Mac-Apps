@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Switches between the two screens.
 struct RootView: View {
-    enum Section: String { case captures, people, todo, sectors }
+    enum Section: String { case captures, jobs, people, todo, sectors }
     @EnvironmentObject private var store: Store
     @AppStorage("section") private var section = Section.captures
 
@@ -11,6 +11,7 @@ struct RootView: View {
         Group {
             switch section {
             case .captures: ContentView()
+            case .jobs: JobsView()
             case .people: PeopleView()
             case .todo: ToDoView()
             case .sectors: SectorsView()
@@ -19,7 +20,8 @@ struct RootView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Show", selection: $section) {
-                    Text("Captures").tag(Section.captures)
+                    Text("Saved").tag(Section.captures)
+                    Text("Jobs").tag(Section.jobs)
                     Text("People").tag(Section.people)
                     Text("To do").tag(Section.todo)
                     Text("Sectors").tag(Section.sectors)

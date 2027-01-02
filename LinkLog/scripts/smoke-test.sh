@@ -23,17 +23,26 @@ done
 ID="11111111-2222-3333-4444-555555555555"
 mkdir -p "$ROOT/Inbox"
 cp Tests/sample-feed.png "$ROOT/Inbox/$ID.png"
+JOB="22222222-2222-3333-4444-555555555555"
+cp Tests/sample-feed.png "$ROOT/Inbox/$JOB.png"
+cat > "$ROOT/Inbox/job-tmp" <<JSON
+{"id":"$JOB","capturedAt":800000001,"url":"https://www.naukri.com/job-listings-sample-1","pageTitle":"Sample","note":"","imageFile":"$JOB.png","job":{"title":"Sample Tester","company":"Sample Ltd","location":"Pune","experience":"3-5 Yrs","salary":"","skills":["Testing"],"description":"Made-up job."}}
+JSON
+mv "$ROOT/Inbox/job-tmp" "$ROOT/Inbox/$JOB.json"
 cat > "$ROOT/Inbox/tmp" <<JSON
 {"id":"$ID","capturedAt":800000000,"url":"https://www.linkedin.com/feed/","pageTitle":"Feed | LinkedIn","note":"Sample","imageFile":"$ID.png"}
 JSON
 mv "$ROOT/Inbox/tmp" "$ROOT/Inbox/$ID.json"
-for _ in $(seq 1 60); do [ -f "$ROOT/library.json" ] && break; sleep 1; done
+for _ in $(seq 1 60); do [ -f "$ROOT/library.json" ] && [ -z "$(ls "$ROOT/Inbox")" ] && break; sleep 1; done
 [ -f "$ROOT/library.json" ] || { echo "error: the capture was not imported"; exit 1; }
 sleep 3
 mkdir -p dist; screencapture -x dist/app.png || true
 python3 - "$ROOT/library.json" <<'PY'
 import json, sys
-c = json.load(open(sys.argv[1]))[0]
+saved = json.load(open(sys.argv[1]))
+if [c["job"]["title"] for c in saved if "job" in c] != ["Sample Tester"]:
+    sys.exit("error: the job was not saved")
+c = next(c for c in saved if "job" not in c)
 print("TEXT", [l["text"] for l in c["lines"]])
 print("ENTRIES", json.dumps(c["entries"], indent=1))
 names = [e["name"] for e in c["entries"]]
@@ -42,7 +51,7 @@ if c["kind"] != "post" or names != ["Ana Example", "Sample Ltd"]:
 PY
 [ -z "$(ls "$ROOT/Inbox")" ] || { echo "error: inbox was not emptied"; exit 1; }
 # Reopen on each of the other screens.
-for SCREEN in people todo sectors; do
+for SCREEN in jobs people todo sectors; do
   pkill -x LinkLog; sleep 2
   open -n "${1:-$PWD/dist/LinkLog.app}" --args -section "$SCREEN"
   sleep 5

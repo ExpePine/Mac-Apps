@@ -1,11 +1,12 @@
 import Foundation
 
 public enum LinkLogError: LocalizedError, Equatable {
-    case notLinkedIn, badImage, imageTooLarge, noSharedFolder, badMessage
+    case notSupported, noJob, badImage, imageTooLarge, noSharedFolder, badMessage
 
     public var errorDescription: String? {
         switch self {
-        case .notLinkedIn: return "This page isn't on linkedin.com, so nothing was saved."
+        case .notSupported: return "Open a LinkedIn page or a Naukri job first."
+        case .noJob: return "No job description found. Open one job, then press the button again."
         case .badImage: return "Safari didn't return a usable screenshot."
         case .imageTooLarge: return "The screenshot is too large to save."
         case .noSharedFolder: return "LinkLog's folder isn't available. Open the LinkLog app once, then try again."
@@ -39,16 +40,19 @@ public struct Inbox: Sendable {
         guard let url = message["url"] as? String, let image = message["image"] as? String else {
             throw LinkLogError.badMessage
         }
-        guard PageParser.isLinkedIn(url) else { throw LinkLogError.notLinkedIn }
+        let job = (message["job"] as? [String: Any]).flatMap(Job.init(message:))
+        guard PageParser.isLinkedIn(url) || PageParser.isNaukri(url) else { throw LinkLogError.notSupported }
+        guard PageParser.isLinkedIn(url) || job != nil else { throw LinkLogError.noJob }
         let (data, ext) = try Self.decode(image)
 
         let id = UUID()
-        let pending = PendingCapture(
+        var pending = PendingCapture(
             id: id, capturedAt: now, url: url,
             pageTitle: message["title"] as? String ?? "",
             requestedKind: (message["kind"] as? String).flatMap(CaptureKind.init(rawValue:)),
             note: message["note"] as? String ?? "",
             imageFile: "\(id.uuidString).\(ext)")
+        if PageParser.isNaukri(url) { pending.job = job }
 
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let imageURL = folder.appendingPathComponent(pending.imageFile)

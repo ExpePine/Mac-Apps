@@ -37,6 +37,40 @@ public struct TextLine: Codable, Equatable, Sendable {
     }
 }
 
+/// A job description read from a job page.
+public struct Job: Codable, Equatable, Sendable {
+    public var title: String
+    public var company: String
+    public var location: String
+    public var experience: String
+    public var salary: String
+    public var skills: [String]
+    public var description: String
+
+    /// From the extension's message. Nil without a title and a description.
+    init?(message: [String: Any]) {
+        func text(_ key: String) -> String {
+            (message[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        title = text("title")
+        company = text("company")
+        location = text("location")
+        experience = text("experience")
+        salary = text("salary")
+        skills = message["skills"] as? [String] ?? []
+        description = text("description")
+        guard !title.isEmpty, !description.isEmpty else { return nil }
+    }
+
+    public var facts: String { [company, location, experience, salary].filter { !$0.isEmpty }.joined(separator: ", ") }
+}
+
+public enum JobStatus: String, Codable, CaseIterable, Identifiable, Sendable {
+    case saved, applied, interviewing, closed
+    public var id: String { rawValue }
+    public var label: String { rawValue.capitalized }
+}
+
 /// Something a person said about what is happening in a sector.
 public struct SectorPoint: Codable, Equatable, Sendable {
     public var sector: String
@@ -93,6 +127,7 @@ public struct PendingCapture: Codable, Equatable, Sendable {
     public var requestedKind: CaptureKind?
     public var note: String
     public var imageFile: String
+    public var job: Job?
 
     public init(id: UUID, capturedAt: Date, url: String, pageTitle: String,
                 requestedKind: CaptureKind?, note: String, imageFile: String) {
@@ -124,6 +159,8 @@ public struct Capture: Codable, Equatable, Identifiable, Sendable {
     public var text = ""
     public var kindChosen = false
     public var waitingForGroq = false
+    public var job: Job?
+    public var jobStatus: JobStatus?
     /// Set when reading failed, so the user can see it and retry.
     public var problem: String?
 
@@ -142,6 +179,7 @@ public struct Capture: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var title: String {
+        if let job { return job.title }
         let names = entries.map(\.name).filter { !$0.isEmpty }
         if let first = names.first {
             return names.count > 1 ? "\(first) and \(names.count - 1) more" : first
@@ -156,6 +194,7 @@ public struct Capture: Codable, Equatable, Identifiable, Sendable {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return true }
         var parts = [pageTitle, url, note, summary, recognisedText] + topics
+        if let job { parts += [job.title, job.facts, job.description] + job.skills }
         for e in entries { parts += [e.name, e.headline, e.detail] }
         let haystack = parts.joined(separator: "\n").lowercased()
         return words.allSatisfy { haystack.contains($0) }

@@ -66,7 +66,7 @@ func refusal(_ message: [String: Any]) -> LinkLogError? {
     do { try inbox.receive(message); return nil } catch { return error as? LinkLogError }
 }
 expect(refusal([:]), .badMessage)
-expect(refusal(["url": "https://example.com/", "image": png]), .notLinkedIn)
+expect(refusal(["url": "https://example.com/", "image": png]), .notSupported)
 expect(refusal(["url": "https://www.linkedin.com/feed/", "image": "data:image/png;base64,AAAA"]), .badImage)
 expect(inbox.pending().count, 0)
 expect(refusal(["url": "https://www.linkedin.com/feed/", "image": png, "kind": "post", "note": "hi"]), nil)
@@ -98,6 +98,24 @@ expect((try? Library(folder: libraryFolder)) == nil, true)
 expect(Library.csvField("=SUM(A1)"), "\"'=SUM(A1)\"")
 expect(Library.csvField("say \"hi\""), "\"say \"\"hi\"\"\"")
 try? FileManager.default.removeItem(at: temp)
+
+// Naukri jobs
+let jobInbox = Inbox(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+let naukri = "https://www.naukri.com/job-listings-tester-1?src=x"
+let posting: [String: Any] = ["title": "Tester", "company": "Sample Ltd", "skills": ["SQL"], "description": "Made-up job."]
+do { try jobInbox.receive(["url": naukri, "image": png]); expect(true, false) } catch { expect(error as? LinkLogError, .noJob) }
+try jobInbox.receive(["url": naukri, "image": png, "job": posting])
+let arrived = jobInbox.pending()
+expect(arrived.map { $0.job?.company }, ["Sample Ltd"])
+let jobFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+var jobs = try Library(folder: jobFolder)
+var jobCapture = Capture(id: arrived[0].id, capturedAt: arrived[0].capturedAt, url: naukri, pageTitle: "", kind: .job, note: "",
+                         imageFile: arrived[0].imageFile, entries: [], lines: [])
+jobCapture.job = arrived[0].job
+try jobs.add(jobCapture, imageAt: jobInbox.imageURL(arrived[0]))
+expect(try Library(folder: jobFolder).savedJob(at: "https://www.naukri.com/job-listings-tester-1")?.title, "Tester")
+expect(jobCapture.matches("sql sample"), true)
+for folder in [jobFolder, jobInbox.folder] { try? FileManager.default.removeItem(at: folder) }
 
 // Groq request and answer
 let body = try JSONSerialization.jsonObject(with: GroqReader.body(jpeg: Data([1, 2, 3]), model: "m", pageTitle: "T", kind: .post)) as! [String: Any]
