@@ -20,6 +20,8 @@ struct TimeBackView: View {
     @State private var sent: String?
     @StateObject private var lw = LWChartHolder()
     @State private var showChart = false
+    @AppStorage("tb.endOnHigh") private var endOnHigh = true
+    @State private var sel: ClosedRange<Int>?          // the slice you dragged on the chart (day indexes)
     @AppStorage("tb.speed") private var speed = 8.0          // seconds for the whole window
 
     /// The events: one per line, or separated by commas (commas inside brackets stay).
@@ -32,6 +34,8 @@ struct TimeBackView: View {
             HStack {
                 TextField("Symbol, e.g. HMAAGRO", text: $symbol).textFieldStyle(.roundedBorder).frame(width: 180)
                 DatePicker("End date", selection: $end, displayedComponents: .date).frame(width: 220)
+                Toggle("on its high", isOn: $endOnHigh).toggleStyle(.checkbox)
+                    .help("End date = the day of the stock's highest close in the year up to the date you set (e.g. the top of a move)")
                 Picker("Look back", selection: $lookback) { ForEach([22, 44, 66, 132, 250], id: \.self) { Text("\($0) days").tag($0) } }.frame(width: 190)
                 Button(busy ? "Working…" : "Go back") { Task { await run() } }.keyboardShortcut(.defaultAction).disabled(busy || symbol.isEmpty || conds.isEmpty)
             }
@@ -86,7 +90,23 @@ struct TimeBackView: View {
             Spacer()
         }
         // the chart plays through the days; each event pops up on the day it happened
-        TimeBackChart(r: r, play: play).frame(height: 300)
+        TimeBackChart(r: r, play: play, sel: $sel).frame(height: 300)
+        if let a = sel {
+            // the slice: the events that began inside it, in the order they happened
+            let sq = r.slice(a)
+            HStack(spacing: 8) {
+                Text("Slice \(TimeBackChart.short(r.days[a.lowerBound])) – \(TimeBackChart.short(r.days[a.upperBound])):").font(.callout.bold())
+                Text(sq.isEmpty ? "no event began here" : sq.map { Self.letter($0.cond) }.joined(separator: " → ")).font(.body.monospaced().bold())
+                Spacer()
+                let g = max(1, zip(sq.dropFirst(), sq).map { $0.day - $1.day }.max() ?? 1)
+                Button("Slice → PRO") { send(sq.map { r.conds[$0.cond] }, gap: g, pro: true) }.disabled(sq.count < 2)
+                Button("Slice → Formula counts") { send(sq.map { r.conds[$0.cond] }, gap: g, pro: false) }.disabled(sq.isEmpty)
+                Button { sel = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
+            }
+            .padding(6).background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.1)))
+        } else {
+            Text("Drag across the chart to slice out a sequence.").font(.caption).foregroundStyle(.secondary)
+        }
         // the story so far, in the order things happened
         let ons = r.onsets.filter { $0.day < play }
         ScrollView(.horizontal) {
@@ -193,7 +213,18 @@ struct TimeBackView: View {
         error = nil; res = nil; play = 0; playing = false; sent = nil
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
         busy = true; defer { busy = false }
-        switch await TimeBack.run(vm, symbol: symbol, end: f.string(from: end), lookback: lookback, conds: conds) {
+        sel = nil
+        var endKey = f.string(from: end)
+        if endOnHigh, let s = DeliveryCenter.shared.book.series[symbol.uppercased().trimmingCharacters(in: .whitespaces)],
+           let ei = s.days.lastIndex(where: { $0 <= endKey }) {
+            // the highest close in the year (≈250 trading days) up to the date set
+            let from = max(0, ei - 249)
+            if let hi = (from...ei).max(by: { s.close[$0] < s.close[$1] }), hi < s.days.count {
+                endKey = s.days[hi]
+                if let d = f.date(from: endKey) { end = d }
+            }
+        }
+        switch await TimeBack.run(vm, symbol: symbol, end: endKey, lookback: lookback, conds: conds) {
         case .success(let r): res = r; mark(r); playing = true
         case .failure(let e): error = e.message
         }
@@ -226,6 +257,12 @@ enum TimeBack {
             return o
         }
         /// The event began that day: true, and not true the day before (the first day counts if true).
+        /// Events that began inside a range of days, each once at its first start, in day order.
+        func slice(_ a: ClosedRange<Int>) -> [(cond: Int, day: Int)] {
+            var out: [(cond: Int, day: Int)] = []
+            for d in a where d < days.count { for c in conds.indices where onset(c, d) && !out.contains(where: { $0.cond == c }) { out.append((c, d)) } }
+            return out
+        }
         func onset(_ c: Int, _ d: Int) -> Bool { truth[c][d] == true && (d == 0 || truth[c][d - 1] != true) }
         /// Every onset in day order, grouped into episodes: a new one starts after `gap` days with no onset.
         /// Inside an episode each event is listed once, at its first start.
@@ -323,6 +360,15 @@ enum TimeBack {
 struct TimeBackChart: View {
     let r: TimeBack.Result
     let play: Int
+    @Binding var sel: ClosedRange<Int>?
+    @State private var dragFrom: Int?
+    // the plot area inside the canvas (same numbers as the drawing)
+    private static let top: CGFloat = 46, bottom: CGFloat = 22, left: CGFloat = 8, right: CGFloat = 60
+    private func index(_ x: CGFloat, width: CGFloat) -> Int {
+        let n = r.days.count, w = width - Self.left - Self.right
+        guard n > 1, w > 0 else { return 0 }
+        return max(0, min(n - 1, Int(((x - Self.left) / w * CGFloat(n - 1)).rounded())))
+    }
     static let palette: [Color] = [.orange, .blue, .pink, .green, .purple, .yellow, .teal, .red, .mint, .indigo]
     static func color(_ i: Int) -> Color { palette[i % palette.count] }
     static func short(_ d: String) -> String {
@@ -335,12 +381,18 @@ struct TimeBackChart: View {
         Canvas { ctx, size in
             let n = r.days.count
             guard n > 1, !r.closes.isEmpty else { return }
-            let top: CGFloat = 46, bottom: CGFloat = 22, left: CGFloat = 8, right: CGFloat = 60
+            let top = Self.top, bottom = Self.bottom, left = Self.left, right = Self.right
             let w = size.width - left - right, h = size.height - top - bottom
             let lo = r.closes.min() ?? 0, hi = r.closes.max() ?? 1
             func x(_ i: Int) -> CGFloat { left + w * CGFloat(i) / CGFloat(n - 1) }
             func y(_ v: Double) -> CGFloat { top + h * CGFloat(1 - (v - lo) / max(1e-9, hi - lo)) }
             let shown = max(1, min(n, play))
+            // the slice you dragged
+            if let a = sel {
+                let rect = CGRect(x: x(a.lowerBound), y: top - 10, width: max(2, x(a.upperBound) - x(a.lowerBound)), height: h + 10)
+                ctx.fill(Path(rect), with: .color(Color.accentColor.opacity(0.15)))
+                ctx.stroke(Path(rect), with: .color(Color.accentColor.opacity(0.6)), lineWidth: 1)
+            }
             // month ticks
             var lastM = ""
             for i in 0..<n {
@@ -387,6 +439,17 @@ struct TimeBackChart: View {
             }
         }
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.06)))
+        .overlay(GeometryReader { g in
+            Color.clear.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 4)
+                    .onChanged { v in
+                        let a = dragFrom ?? index(v.startLocation.x, width: g.size.width)
+                        dragFrom = a
+                        let b = index(v.location.x, width: g.size.width)
+                        sel = min(a, b)...max(a, b)
+                    }
+                    .onEnded { _ in dragFrom = nil })
+        })
         .animation(.easeOut(duration: 0.2), value: play)
     }
 }
