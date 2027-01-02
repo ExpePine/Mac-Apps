@@ -22,7 +22,8 @@ struct TimeBackView: View {
     @State private var showChart = false
     @AppStorage("tb.speed") private var speed = 8.0          // seconds for the whole window
 
-    private var conds: [String] { condsRaw.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+    /// The events: one per line, or separated by commas (commas inside brackets stay).
+    private var conds: [String] { TimeBack.events(condsRaw) }
     static func letter(_ i: Int) -> String { i < 26 ? String(UnicodeScalar(65 + i)!) : "E\(i + 1)" }
 
     var body: some View {
@@ -36,12 +37,18 @@ struct TimeBackView: View {
             }
             Text("Events, one per line — A, B, C … in the order you list them (F syntax: LINE_STEPS = 4 · DELSMA > 60 + JMP > 80 · A crosses B). The machine finds the order they actually happened in.")
                 .font(.caption).foregroundStyle(.secondary)
-            HStack(alignment: .top, spacing: 6) {
-                VStack(alignment: .trailing, spacing: 0) {
-                    ForEach(conds.indices, id: \.self) { i in Text(Self.letter(i)).font(.body.monospaced().bold()).foregroundStyle(.orange) }
-                }.padding(.top, 1)
-                TextEditor(text: $condsRaw).font(.body.monospaced()).frame(height: 100)
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            TextEditor(text: $condsRaw).font(.body.monospaced()).frame(height: 80)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            // the events as the machine reads them
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(conds.indices, id: \.self) { i in
+                        HStack(spacing: 4) {
+                            Text(Self.letter(i)).font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 5).background(Circle().fill(TimeBackChart.color(i)))
+                            Text(conds[i]).font(.caption.monospaced())
+                        }
+                    }
+                }
             }
             suggestions
             HStack {
@@ -195,6 +202,17 @@ struct TimeBackView: View {
 
 enum TimeBack {
     struct Err: Error { let message: String }
+
+    static func events(_ raw: String) -> [String] {
+        var out: [String] = [], cur = "", depth = 0
+        for ch in raw {
+            if ch == "(" || ch == "[" { depth += 1 } else if ch == ")" || ch == "]" { depth = max(0, depth - 1) }
+            if (ch == "," && depth == 0) || ch == "\n" || ch == ";" { out.append(cur); cur = ""; continue }
+            cur.append(ch)
+        }
+        out.append(cur)
+        return out.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
     struct Result {
         let conds: [String]
         let days: [String]
@@ -244,7 +262,9 @@ enum TimeBack {
         let days = idx.map { s.days[$0] }
         let used = Set(forms.flatMap { FormulaDaysCenter.columns(of: $0.group, headers: headers) })
         let delCols = used.filter { ScreenerViewModel.isDeliveryColumn($0) }
-        let sheetCols = used.contains { !ScreenerViewModel.isDeliveryColumn($0) && !ScreenerViewModel.priceT3Names.contains($0) }
+        let isSheet = { (c: String) in !ScreenerViewModel.isDeliveryColumn(c) && !ScreenerViewModel.priceT3Names.contains(c) && !SlopeDef.isSlope(c) }
+        let needsSheet = forms.map { FormulaDaysCenter.columns(of: $0.group, headers: headers).contains(where: isSheet) }
+        let anySheet = needsSheet.contains(true)
         let t3Cols = used.filter { ScreenerViewModel.priceT3Names.contains($0) }
         func one(_ t: SheetTable) -> SheetTable {
             SheetTable(headers: t.headers, rows: t.rows.filter { $0.text(label).trimmingCharacters(in: .whitespaces).uppercased() == sym }, originalHeaders: t.originalHeaders)
@@ -253,16 +273,21 @@ enum TimeBack {
         guard !today.rows.isEmpty else { return .failure(Err(message: "\(sym) isn't in the sheet.")) }
         // per day: the row (saved sheet if the conditions read sheet columns) with delivery values — off the main thread
         let extras = delCols.contains { ["STEEP_Z", "Z_PRANK", "Z_PRANK_DAYS", "DEAL_PRANK"].contains($0) }
-        var tables: [SheetTable?] = await Task.detached(priority: .userInitiated) { () -> [SheetTable?] in
+        let blank: SheetTable = {                           // today's row with only the symbol: for days without a saved sheet
+            guard let r0 = today.rows.first else { return today }
+            let r = SheetRow(id: r0.id, cells: r0.cells.enumerated().map { $0.offset == label ? $0.element : "" },
+                             numbers: r0.numbers.enumerated().map { $0.offset == label ? $0.element : nil })
+            return SheetTable(headers: today.headers, rows: [r], originalHeaders: today.originalHeaders)
+        }()
+        let liveKey = HistoryStore.dayKey(vm.dataDay(of: current))
+        let built: [(SheetTable?, Bool)] = await Task.detached(priority: .userInitiated) { () -> [(SheetTable?, Bool)] in
             let cs = delCols.isEmpty ? [] : Par.map(days.count) { DeliveryColumns.of(s, latestDay: days[$0], extras: extras) }
-            return days.indices.map { k -> SheetTable? in
-                var base = today
-                if sheetCols {
-                    guard stored.contains(days[k]), let h = HistoryStore.load(days[k]).flatMap({ ScreenerViewModel.align($0, to: current) }).map(one),
-                          !h.rows.isEmpty else { return nil }
-                    base = h
-                }
-                guard var r = base.rows.first else { return nil }
+            return days.indices.map { k -> (SheetTable?, Bool) in
+                var base = days[k] == liveKey ? today : blank
+                var has = days[k] == liveKey              // today's sheet is the live one
+                if anySheet, stored.contains(days[k]), let h = HistoryStore.load(days[k]).flatMap({ ScreenerViewModel.align($0, to: current) }).map(one),
+                   !h.rows.isEmpty { base = h; has = true }
+                guard var r = base.rows.first else { return (nil, false) }
                 if !delCols.isEmpty, k < cs.count, let c = cs[k] {
                     var cells = r.cells, nums = r.numbers
                     for n in delCols {
@@ -271,15 +296,22 @@ enum TimeBack {
                     }
                     r = SheetRow(id: r.id, cells: cells, numbers: nums)
                 }
-                return SheetTable(headers: base.headers, rows: [r], originalHeaders: base.originalHeaders)
+                return (SheetTable(headers: base.headers, rows: [r], originalHeaders: base.originalHeaders), has)
             }
         }.value
+        var tables = built.map(\.0)
+        let hasSheet = built.map(\.1)
         if !t3Cols.isEmpty {                                   // T3 columns: one stock, cheap
             for k in tables.indices { if let t = tables[k] { tables[k] = vm.withPriceT3Values(t, asOf: days[k], only: Set(t3Cols)) } }
         }
         let tabs = tables
         let truth: [[Bool?]] = await Task.detached(priority: .userInitiated) {
-            forms.map { f in tabs.map { t in t.flatMap { FormulaDaysCenter.evaluate(f, table: $0, label: label) }.map { !$0.isEmpty } } }
+            forms.enumerated().map { e, f in
+                tabs.enumerated().map { k, t -> Bool? in
+                    if needsSheet[e] && !hasSheet[k] { return nil }          // reads sheet columns, no sheet saved that day
+                    return t.flatMap { FormulaDaysCenter.evaluate(f, table: $0, label: label) }.map { !$0.isEmpty }
+                }
+            }
         }.value
         return .success(Result(conds: conds, days: days, truth: truth, closes: idx.map { $0 < s.close.count ? s.close[$0] : 0 }, qty: idx.map { $0 < s.qty.count ? s.qty[$0] : 0 }))
     }
