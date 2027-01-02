@@ -16,11 +16,13 @@ function change(fn, keys = KEYS) {
   return run;
 }
 
-// ---- LinkedIn feed timer. Only tab addresses are read. ----
+// ---- LinkedIn feed timer. Only the addresses of LinkedIn tabs are read. ----
+// Every tab lookup must name LinkedIn. Reading any other tab makes Safari ask for access to the site it shows.
+const LINKEDIN = { url: ['*://*.linkedin.com/*'] };
 async function currentTab() {
   const win = await api.windows.getLastFocused().catch(() => null);
   if (!win || !win.focused) return null;
-  const [tab] = await api.tabs.query({ active: true, windowId: win.id });
+  const [tab] = await api.tabs.query({ active: true, windowId: win.id, ...LINKEDIN });
   return tab || null;
 }
 // One check at a time: several tab events arrive together, and each check must see the result of the last.
@@ -47,7 +49,7 @@ async function checkFeedNow() {
   }, ['feed', 'feedSince', 'settings', 'noticeFor']);
   if (!act) return;
   const { f, stop } = act;
-  if (stop && !Core.isFeed((await api.tabs.get(tab.id).catch(() => null))?.url)) return; // already moved on
+  if (stop && !Core.isFeed((await api.tabs.query(LINKEDIN)).find((t) => t.id === tab.id)?.url)) return; // already moved on
   if (stop === 'replace') await api.tabs.update(tab.id, { url: LIMIT_PAGE }).catch(() => api.tabs.create({ url: LIMIT_PAGE }));
   if (stop === 'beside') await api.tabs.create({ url: LIMIT_PAGE + '?beside=1', index: tab.index + 1 });
   const badge = onFeed && f.on && !stop ? `${Math.ceil(f.left / 60)}m` : '';
@@ -62,7 +64,7 @@ async function checkCompany(tab) {
 
 api.tabs.onActivated.addListener(async ({ tabId }) => {
   checkFeed();
-  checkCompany(await api.tabs.get(tabId).catch(() => null));
+  checkCompany((await api.tabs.query(LINKEDIN)).find((t) => t.id === tabId));
 });
 api.tabs.onUpdated.addListener((id, info, tab) => {
   if (info.url || info.status || info.title) { if (tab.active) { checkFeed(); checkCompany(tab); } }

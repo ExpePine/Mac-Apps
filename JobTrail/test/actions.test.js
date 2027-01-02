@@ -38,3 +38,9 @@ test('nothing in the extension runs on LinkedIn', () => {
   const bg = fs.readFileSync(dir + 'background.js', 'utf8'); assert.equal((bg.match(/registerContentScripts\(\[/g) || []).length, 1); assert.match(bg, /Core\.isLinkedIn/);
   assert.ok(Core.isLinkedIn('https://in.linkedin.com/x')); assert.ok(!Core.isLinkedIn('https://notlinkedin.com/'));
 });
+test('Safari has no reason to ask about other websites', () => {
+  const fs = require('node:fs'), dir = __dirname + '/../Web/', m = JSON.parse(fs.readFileSync(dir + 'manifest.json'));
+  assert.ok(!m.permissions.includes('tabs')); assert.deepEqual(m.host_permissions, ['*://*.naukri.com/*', '*://*.linkedin.com/*']);
+  const bg = fs.readFileSync(dir + 'background.js', 'utf8'); assert.ok(!/tabs\.get\(/.test(bg));
+  for (const [call] of bg.matchAll(/tabs\.query\([^)]*\)/g)) assert.match(call, /LINKEDIN/);
+});

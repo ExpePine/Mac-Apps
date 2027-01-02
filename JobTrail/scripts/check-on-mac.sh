@@ -73,5 +73,8 @@ echo "== The extension in Apple's WebKit"
 if swiftc -target "$(uname -m)-apple-macos15.4" Shared/Store.swift test/webkit/main.swift -o build/webkit-test; then
     build/webkit-test "/Applications/Job Trail.app/Contents/PlugIns/JobTrailExtension.appex/Contents/Resources" && ok "WebKit loads the extension and it syncs with the app" || bad "WebKit loads the extension and it syncs with the app"
 else bad "the WebKit test compiles"; fi
+if swiftc -target "$(uname -m)-apple-macos15.4" test/asks/main.swift -o build/asks-test; then
+    build/asks-test "/Applications/Job Trail.app/Contents/PlugIns/JobTrailExtension.appex/Contents/Resources" && ok "Job Trail asks for no other website, and still times the feed" || bad "Job Trail asks for no other website, and still times the feed"
+else bad "the website access test compiles"; fi
 sleep 4; shot 4-synced
 exit $fail

@@ -1,4 +1,4 @@
-JOB TRAIL 2.3
+JOB TRAIL 2.3.1
 
 One Mac app with its Safari extension inside. Needs macOS 13 or later and Safari 16.4 or later. Intel and Apple silicon.
 
@@ -18,6 +18,8 @@ INSTALL (once)
 4. Allow unsigned extensions: Safari's Develop menu > Allow Unsigned Extensions. In newer versions it's in
    Safari > Settings > Developer.
 5. Safari > Settings > Extensions: tick Job Trail, and choose Always Allow for naukri.com and linkedin.com.
+   Job Trail asks only about those two, and about a site you add yourself with Track jobs. Leave "other websites"
+   on Ask: with Deny, Safari may not ask when you add a site, so Track jobs can fail.
 6. In the Job Trail window, press Turn on next to "Let Job Trail save things by itself". macOS asks to let it use
    Downloads. If macOS later asks about pasting from Safari, allow it, or posts can't be saved by themselves.
 
