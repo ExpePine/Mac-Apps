@@ -234,6 +234,9 @@ struct StockScreenerApp: App {
         }
         .keyboardShortcut("f", modifiers: [.command, .option])
 
+        Window("Separator", id: "separator") {
+            SeparatorView().environmentObject(vm)
+        }
         Window("Timeback machine", id: "timeback") {
             TimeBackView().environmentObject(vm)
         }

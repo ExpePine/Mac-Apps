@@ -234,6 +234,14 @@ struct TimeBackView: View {
 enum TimeBack {
     struct Err: Error { let message: String }
 
+    /// The day of the highest close in the ≈250 trading days up to `day`.
+    @MainActor static func highDay(_ sym: String, upTo day: String) -> String? {
+        guard let s = DeliveryCenter.shared.book.series[sym], let ei = s.days.lastIndex(where: { $0 <= day }) else { return nil }
+        let from = max(0, ei - 249)
+        guard let hi = (from...ei).max(by: { s.close[$0] < s.close[$1] }) else { return nil }
+        return s.days[hi]
+    }
+
     static func events(_ raw: String) -> [String] {
         var out: [String] = [], cur = "", depth = 0
         for ch in raw {
@@ -284,7 +292,8 @@ enum TimeBack {
 
     /// Each condition on each of the stock's last `lookback` NSE days up to `end`: that day's saved sheet (sheet
     /// columns) + delivery columns as of the day. Worked out off the main thread.
-    @MainActor static func run(_ vm: ScreenerViewModel, symbol: String, end: String, lookback: Int, conds: [String]) async -> Swift.Result<Result, Err> {
+    @MainActor static func run(_ vm: ScreenerViewModel, symbol: String, end: String, lookback: Int, conds: [String],
+                               pre: [String: [String: SheetTable]]? = nil) async -> Swift.Result<Result, Err> {
         let sym = symbol.uppercased().trimmingCharacters(in: .whitespaces)
         guard let label = vm.labelIndex else { return .failure(Err(message: "No sheet loaded yet.")) }
         guard let s = DeliveryCenter.shared.book.series[sym] else { return .failure(Err(message: "\(sym): no NSE delivery history in the app.")) }
@@ -322,7 +331,8 @@ enum TimeBack {
             return days.indices.map { k -> (SheetTable?, Bool) in
                 var base = days[k] == liveKey ? today : blank
                 var has = days[k] == liveKey              // today's sheet is the live one
-                if anySheet, stored.contains(days[k]), let h = HistoryStore.load(days[k]).flatMap({ ScreenerViewModel.align($0, to: current) }).map(one),
+                if anySheet, stored.contains(days[k]),
+                   let h = pre != nil ? pre?[days[k]]?[sym] : HistoryStore.load(days[k]).flatMap({ ScreenerViewModel.align($0, to: current) }).map(one),
                    !h.rows.isEmpty { base = h; has = true }
                 guard var r = base.rows.first else { return (nil, false) }
                 if !delCols.isEmpty, k < cs.count, let c = cs[k] {

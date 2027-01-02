@@ -48,6 +48,8 @@ struct PureCond: Codable, Identifiable, Equatable {
         let live = Set(allKeys.map(\.key)); counts = counts.filter { live.contains($0.key) }; save()
     }
     @Published private(set) var counts: [String: [String: Int]] = [:]     // condition text → day → stocks (missing = no data)
+    /// The stocks themselves, for the days counted since the app started (Copy CSV).
+    private(set) var stocks: [String: [String: [String]]] = [:]
     @Published private(set) var errors: [String: String] = [:]
     @Published private(set) var progress: Double?
     @Published var lastDays = UserDefaults.standard.object(forKey: "pure.days") as? Int ?? 250 { didSet { UserDefaults.standard.set(lastDays, forKey: "pure.days") } }
@@ -171,7 +173,7 @@ struct PureCond: Codable, Identifiable, Equatable {
                         keep.formIntersection(dir > 0 ? a.subtracting(b) : dir < 0 ? b.subtracting(a) : a.symmetricDifference(b))
                     }
                     if !p.crosses.isEmpty { prevSets[p.text] = now }
-                    if known { counts[p.text, default: [:]][d] = keep.count }
+                    if known { counts[p.text, default: [:]][d] = keep.count; stocks[p.text, default: [:]][d] = keep.sorted() }
                 }
                 prevDay = d
                 progress = Double(k + 1) / Double(todo.count)
@@ -193,6 +195,7 @@ struct PureCountsView: View {
     @ObservedObject private var dc = DeliveryCenter.shared
     @State private var input = ""
     @State private var hover: String?
+    @State private var picked: String?           // the day you clicked (Copy CSV)
     @State private var renameID: UUID?
     @State private var showStats = false
     @State private var renameText = ""
@@ -264,12 +267,28 @@ struct PureCountsView: View {
                                 guard case .active(let loc) = ph, let d: Date = proxy.value(atX: loc.x - g[proxy.plotAreaFrame].origin.x) else { hover = nil; return }
                                 hover = pts.min { abs($0.day.timeIntervalSince(d)) < abs($1.day.timeIntervalSince(d)) }?.key
                             }
+                            .onTapGesture { picked = hover }
                     }
                 }
                 .frame(minHeight: 260)
                 if let h = hover {
-                    Text(h + " · " + shown.map { "\($0): \(pc.counts[$0]?[h].map(String.init) ?? "—")" }.joined(separator: " · "))
+                    Text(h + " · " + shown.map { "\($0): \(pc.counts[$0]?[h].map(String.init) ?? "—")" }.joined(separator: " · ") + "   (click to pick this day)")
                         .font(.caption.monospacedDigit())
+                }
+                if let d = picked {
+                    HStack(spacing: 6) {
+                        Text("\(d):").font(.caption.bold())
+                        ForEach(shown, id: \.self) { c in
+                            let list = pc.stocks[c]?[d]
+                            Button("Copy CSV · \(c) (\(list?.count ?? 0))") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString((list ?? []).joined(separator: ","), forType: .string)
+                            }
+                            .controlSize(.small).disabled(list == nil)
+                            .help(list == nil ? "The stocks are kept for days counted since the app started — press Update (full) to count this day again" : "These stocks, comma-separated — paste into Separator")
+                        }
+                        Button { picked = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
+                    }
                 }
             }
             List {

@@ -1143,6 +1143,11 @@ struct DayStocksView: View {
                     Label("All days in a table", systemImage: "tablecells")
                 }
                 .help("Every day's stocks for this formula with 5d / 15d / 30d / till date / best / worst and your notes — sort, then export for Excel")
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(symbols.sorted().joined(separator: ","), forType: .string)
+                } label: { Label("Copy CSV", systemImage: "doc.on.doc") }
+                .help("These \(symbols.count) stocks, comma-separated — paste into Separator")
                 AddToWatchlistButton(groups: [("These stocks", symbols.sorted())], source: "F formula \(day)")
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
             }
